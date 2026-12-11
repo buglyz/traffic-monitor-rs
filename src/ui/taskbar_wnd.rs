@@ -14,7 +14,7 @@ mod win_taskbar {
         LWA_ALPHA, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
         SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetParent, SetWindowPos, ShowWindow,
         WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP,
-        WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+        WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
     };
     use windows::core::PCWSTR;
 
@@ -77,22 +77,26 @@ mod win_taskbar {
                 return Ok(HWND::default());
             }
 
+            // Create as a top-level layered WS_POPUP first, then re-parent into `Shell_TrayWnd`.
+            // Directly creating a cross-process WS_CHILD | WS_EX_LAYERED window fails without
+            // Win8+ manifest or gets occluded under Win11 24H2 XAML DesktopWindowContentBridge.
             let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW,
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 PCWSTR(class_wide.as_ptr()),
                 PCWSTR(title_wide.as_ptr()),
-                WS_CHILD | WS_CLIPSIBLINGS,
+                WS_POPUP,
                 0,
                 0,
                 280,
                 40,
-                taskbar_hwnd,
+                HWND::default(),
                 HMENU::default(),
                 hinstance,
                 None,
             )
             .map_err(|e| AppError::Win32(format!("CreateWindowExW(taskbar): {e}")))?;
 
+            let _ = SetParent(hwnd, taskbar_hwnd);
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), cfg.taskbar.opacity, LWA_ALPHA);
             apply_config(hwnd, cfg);
             Ok(hwnd)
@@ -596,8 +600,8 @@ mod win_taskbar {
 
                 let use_light = cfg.taskbar.auto_adapt_theme && is_system_light_theme();
                 let dark_mode = !use_light;
-                let panel_bg = if use_light { 0x00F4_EFEA } else { 0x0024_201F };
-                let panel_border = if use_light { 0x00D8_D2CC } else { 0x003A_3634 };
+                let panel_bg = if use_light { 0x00EE_EEEE } else { 0x0020_2020 };
+                let panel_border = if use_light { 0x00D8_D8D8 } else { 0x0034_3434 };
                 draw_rounded_panel(dc, width, height, scale_dpi(6, dpi), panel_bg, panel_border);
 
                 let text_hex = if use_light {

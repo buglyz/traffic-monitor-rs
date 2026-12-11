@@ -315,7 +315,17 @@ mod controller {
         });
         if let Some((floating_hwnd, taskbar_hwnd, cfg, skin)) = snapshot {
             floating_wnd::apply_config(floating_hwnd, &cfg, &skin);
-            taskbar_wnd::apply_config(taskbar_hwnd, &cfg);
+            if cfg.taskbar.enabled && taskbar_hwnd.0.is_null() {
+                if let Ok(new_tb) = taskbar_wnd::create(&cfg)
+                    && !new_tb.0.is_null()
+                {
+                    with_controller_mut(|ctrl| {
+                        ctrl.taskbar_hwnd = new_tb;
+                    });
+                }
+            } else {
+                taskbar_wnd::apply_config(taskbar_hwnd, &cfg);
+            }
         }
     }
 

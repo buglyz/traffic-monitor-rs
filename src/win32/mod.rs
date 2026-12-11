@@ -98,7 +98,12 @@ pub fn is_foreground_fullscreen(ignore_hwnd: HWND) -> bool {
         let class_name = String::from_utf16_lossy(&class_buf[..len]);
         if matches!(
             class_name.as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            "Progman"
+                | "WorkerW"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "Windows.UI.Core.CoreWindow"
+                | "XamlExplorerHostIslandWindow"
         ) {
             return false;
         }
