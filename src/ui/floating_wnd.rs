@@ -457,27 +457,9 @@ mod win_floating {
             let text = if xml.no_label {
                 val
             } else {
-                format!("{}: {val}", classic_floating_label(builtin))
+                format!("{}: {val}", cfg.label_for(builtin))
             };
             draw_aligned_text(surface, font, &text, draw_rect, color, item_rect.align);
-        }
-    }
-
-    fn classic_floating_label(item: DisplayItem) -> &'static str {
-        match item {
-            DisplayItem::Upload => "上传",
-            DisplayItem::Download => "下载",
-            DisplayItem::TotalSpeed => "总速",
-            DisplayItem::TodayTraffic => "今日",
-            DisplayItem::Cpu => "CPU",
-            DisplayItem::Memory => "内存",
-            DisplayItem::GpuUsage => "GPU",
-            DisplayItem::HddUsage => "硬盘",
-            DisplayItem::CpuFreq => "主频",
-            DisplayItem::CpuTemp => "CPU温度",
-            DisplayItem::GpuTemp => "GPU温度",
-            DisplayItem::HddTemp => "硬盘温度",
-            DisplayItem::MainBoardTemp => "主板温度",
         }
     }
 
@@ -504,11 +486,13 @@ mod win_floating {
         let text_col = parse_hex_colorref(&skin.text_color, 0x0020_5E1B);
 
         let up_text = format!(
-            "上传: {}",
+            "{}: {}",
+            cfg.label_for(DisplayItem::Upload),
             format_item_value(DisplayItem::Upload, snap, cfg)
         );
         let down_text = format!(
-            "下载: {}",
+            "{}: {}",
+            cfg.label_for(DisplayItem::Download),
             format_item_value(DisplayItem::Download, snap, cfg)
         );
         let (first_net, first_col, second_net, second_col) = if cfg.general.swap_up_down {

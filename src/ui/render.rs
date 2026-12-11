@@ -148,7 +148,7 @@ mod gdi {
             let buf = self.buf_mut();
             buf.fill(0);
             if hit_testable {
-                for px in buf.chunks_exact_mut(4) {
+                for px in buf.as_chunks_mut::<4>().0 {
                     px[3] = 1;
                 }
             }

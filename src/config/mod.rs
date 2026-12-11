@@ -111,15 +111,15 @@ impl DisplayItem {
 
     pub fn default_label(self) -> &'static str {
         match self {
-            Self::Upload => "↑",
-            Self::Download => "↓",
-            Self::TotalSpeed => "↕",
+            Self::Upload => "上传",
+            Self::Download => "下载",
+            Self::TotalSpeed => "总速",
             Self::TodayTraffic => "今日",
             Self::Cpu => "CPU",
             Self::Memory => "内存",
             Self::GpuUsage => "GPU",
-            Self::HddUsage => "磁盘",
-            Self::CpuFreq => "频率",
+            Self::HddUsage => "硬盘",
+            Self::CpuFreq => "主频",
             Self::CpuTemp => "CPU温度",
             Self::GpuTemp => "GPU温度",
             Self::HddTemp => "硬盘温度",
