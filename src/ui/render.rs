@@ -184,13 +184,18 @@ mod gdi {
                 let fb = lerp_u8(tb, bb, t);
 
                 for x in 0..w {
-                    let dist = rounded_rect_sdf(x as f32 + 0.5, y as f32 + 0.5, w as f32, h as f32, r);
+                    let dist =
+                        rounded_rect_sdf(x as f32 + 0.5, y as f32 + 0.5, w as f32, h as f32, r);
                     if dist >= 0.75 {
                         continue;
                     }
                     let cov = (0.75 - dist).clamp(0.0, 1.0);
                     let is_border = dist > -1.35;
-                    let (pr, pg, pb) = if is_border { (er, eg, eb) } else { (fr, fg, fb) };
+                    let (pr, pg, pb) = if is_border {
+                        (er, eg, eb)
+                    } else {
+                        (fr, fg, fb)
+                    };
                     let pa = (cov * a_scale * 255.0).round().clamp(0.0, 255.0) as u8;
                     let idx = ((y * w + x) * 4) as usize;
                     blend_over_premul(&mut buf[idx..idx + 4], pr, pg, pb, pa);
@@ -220,7 +225,8 @@ mod gdi {
                     let b = bmp.bgra[s_idx];
                     let g = bmp.bgra[s_idx + 1];
                     let r = bmp.bgra[s_idx + 2];
-                    let a = ((u16::from(bmp.bgra[s_idx + 3]) * u16::from(global_alpha)) / 255) as u8;
+                    let a =
+                        ((u16::from(bmp.bgra[s_idx + 3]) * u16::from(global_alpha)) / 255) as u8;
                     let d_idx = ((y * w + x) * 4) as usize;
                     blend_over_premul(&mut buf[d_idx..d_idx + 4], r, g, b, a);
                 }
@@ -365,7 +371,8 @@ mod gdi {
             for py in y0..y1 {
                 for px in x0..x1 {
                     let idx = ((py * stride + px) * 4) as usize;
-                    if buf[idx + 3] == 0 && (buf[idx] != 0 || buf[idx + 1] != 0 || buf[idx + 2] != 0)
+                    if buf[idx + 3] == 0
+                        && (buf[idx] != 0 || buf[idx + 1] != 0 || buf[idx + 2] != 0)
                     {
                         buf[idx + 3] = 255;
                     }
@@ -452,7 +459,11 @@ mod gdi {
     }
 
     fn split_colorref(c: u32) -> (u8, u8, u8) {
-        ((c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8)
+        (
+            (c & 0xFF) as u8,
+            ((c >> 8) & 0xFF) as u8,
+            ((c >> 16) & 0xFF) as u8,
+        )
     }
 
     fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {

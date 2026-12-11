@@ -131,10 +131,54 @@ mod win_plugin_skin_dialogs {
             );
 
             let btn = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(hwnd, "BUTTON", "插件选项...", btn, WINDOW_EX_STYLE(0), 12, 320, 96, 28, ID_BTN_PRIMARY);
-            let _ = create_child_control(hwnd, "BUTTON", "启用 / 禁用", btn, WINDOW_EX_STYLE(0), 116, 320, 96, 28, ID_BTN_SECONDARY);
-            let _ = create_child_control(hwnd, "BUTTON", "打开 plugins 目录", btn, WINDOW_EX_STYLE(0), 220, 320, 126, 28, ID_BTN_FOLDER);
-            let _ = create_child_control(hwnd, "BUTTON", "关闭", btn, WINDOW_EX_STYLE(0), 450, 320, 84, 28, ID_BTN_CLOSE);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "插件选项...",
+                btn,
+                WINDOW_EX_STYLE(0),
+                12,
+                320,
+                96,
+                28,
+                ID_BTN_PRIMARY,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "启用 / 禁用",
+                btn,
+                WINDOW_EX_STYLE(0),
+                116,
+                320,
+                96,
+                28,
+                ID_BTN_SECONDARY,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "打开 plugins 目录",
+                btn,
+                WINDOW_EX_STYLE(0),
+                220,
+                320,
+                126,
+                28,
+                ID_BTN_FOLDER,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "关闭",
+                btn,
+                WINDOW_EX_STYLE(0),
+                450,
+                320,
+                84,
+                28,
+                ID_BTN_CLOSE,
+            );
 
             PLUGIN_DLG_HWND.with(|cell| cell.set(hwnd));
             populate_plugin_list(hwnd);
@@ -205,7 +249,18 @@ mod win_plugin_skin_dialogs {
                 return;
             };
 
-            let _ = create_child_control(hwnd, "STATIC", "选择皮肤:", WS_CHILD | WS_VISIBLE, WINDOW_EX_STYLE(0), 14, 14, 72, 20, 0);
+            let _ = create_child_control(
+                hwnd,
+                "STATIC",
+                "选择皮肤:",
+                WS_CHILD | WS_VISIBLE,
+                WINDOW_EX_STYLE(0),
+                14,
+                14,
+                72,
+                20,
+                0,
+            );
             let _ = create_child_control(
                 hwnd,
                 "LISTBOX",
@@ -242,12 +297,56 @@ mod win_plugin_skin_dialogs {
                 208,
                 ID_SKIN_PREVIEW,
             );
-            let _ = create_child_control(hwnd, "STATIC", "皮肤作者: --", WS_CHILD | WS_VISIBLE, WINDOW_EX_STYLE(0), 174, 266, 276, 22, ID_SKIN_AUTHOR);
+            let _ = create_child_control(
+                hwnd,
+                "STATIC",
+                "皮肤作者: --",
+                WS_CHILD | WS_VISIBLE,
+                WINDOW_EX_STYLE(0),
+                174,
+                266,
+                276,
+                22,
+                ID_SKIN_AUTHOR,
+            );
 
             let btn = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(hwnd, "BUTTON", "打开皮肤目录", btn, WINDOW_EX_STYLE(0), 14, 302, 114, 28, ID_BTN_FOLDER);
-            let _ = create_child_control(hwnd, "BUTTON", "确定", btn, WINDOW_EX_STYLE(0), 270, 302, 86, 28, ID_BTN_PRIMARY);
-            let _ = create_child_control(hwnd, "BUTTON", "取消", btn, WINDOW_EX_STYLE(0), 368, 302, 86, 28, ID_BTN_CLOSE);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "打开皮肤目录",
+                btn,
+                WINDOW_EX_STYLE(0),
+                14,
+                302,
+                114,
+                28,
+                ID_BTN_FOLDER,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "确定",
+                btn,
+                WINDOW_EX_STYLE(0),
+                270,
+                302,
+                86,
+                28,
+                ID_BTN_PRIMARY,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "取消",
+                btn,
+                WINDOW_EX_STYLE(0),
+                368,
+                302,
+                86,
+                28,
+                ID_BTN_CLOSE,
+            );
 
             SKIN_DLG_HWND.with(|cell| cell.set(hwnd));
             populate_skin_list(hwnd);
@@ -622,8 +721,7 @@ mod win_plugin_skin_dialogs {
                 } else if id == ID_BTN_SECONDARY {
                     if let Some(sel) = selected_index(hwnd) {
                         let toggled_name = with_controller_mut(|ctrl| {
-                            let file_name =
-                                ctrl.plugin_manager.plugins.get(sel)?.file_name.clone();
+                            let file_name = ctrl.plugin_manager.plugins.get(sel)?.file_name.clone();
                             if !ctrl.config.general.disabled_plugins.remove(&file_name) {
                                 ctrl.config
                                     .general

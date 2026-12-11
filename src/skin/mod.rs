@@ -399,7 +399,8 @@ impl SkinTheme {
                         {
                             theme.font_name = name.trim().to_owned();
                         }
-                        if let Some(sz) = child.attribute("size").and_then(|s| s.parse::<i32>().ok())
+                        if let Some(sz) =
+                            child.attribute("size").and_then(|s| s.parse::<i32>().ok())
                         {
                             theme.font_size = ((sz * 4) / 3).clamp(10, 28);
                         }
@@ -480,11 +481,7 @@ fn detect_background_images(dir: Option<&Path>, theme: &mut SkinTheme) {
 }
 
 fn parse_ini_layout_variant(kv: &BTreeMap<String, String>, suffix: &str) -> SkinLayout {
-    let get_i32 = |key: &str| {
-        kv.get(key)
-            .and_then(|s| s.parse::<i32>().ok())
-            .unwrap_or(0)
-    };
+    let get_i32 = |key: &str| kv.get(key).and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
     let mut layout = SkinLayout {
         width: get_i32(&format!("width_{suffix}")),
         height: get_i32(&format!("height_{suffix}")),
@@ -532,8 +529,14 @@ fn parse_xml_layout(node: roxmltree::Node<'_, '_>) -> SkinLayout {
             _ => SkinAlignment::Left,
         };
         let item = SkinLayoutItem {
-            x: child.attribute("x").and_then(|s| s.parse().ok()).unwrap_or(0),
-            y: child.attribute("y").and_then(|s| s.parse().ok()).unwrap_or(0),
+            x: child
+                .attribute("x")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
+            y: child
+                .attribute("y")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
             width: child
                 .attribute("width")
                 .and_then(|s| s.parse().ok())
@@ -543,7 +546,9 @@ fn parse_xml_layout(node: roxmltree::Node<'_, '_>) -> SkinLayout {
                 .attribute("show")
                 .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
         };
-        layout.items.insert(child.tag_name().name().to_owned(), item);
+        layout
+            .items
+            .insert(child.tag_name().name().to_owned(), item);
     }
     layout
 }

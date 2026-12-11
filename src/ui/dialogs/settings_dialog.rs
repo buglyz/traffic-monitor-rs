@@ -146,75 +146,603 @@ mod win_settings_dialog {
             let edit = WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_NUMBER as u32);
 
             // Top 3 classic TrafficMonitor tab buttons: 主窗口设置 | 任务栏窗口设置 | 常规设置
-            let _ = create_child_control(hwnd, "BUTTON", "主窗口设置", btn, WINDOW_EX_STYLE(0), 14, 10, 104, 28, ID_TAB_MAIN);
-            let _ = create_child_control(hwnd, "BUTTON", "任务栏窗口设置", btn, WINDOW_EX_STYLE(0), 120, 10, 124, 28, ID_TAB_TASKBAR);
-            let _ = create_child_control(hwnd, "BUTTON", "常规设置", btn, WINDOW_EX_STYLE(0), 246, 10, 96, 28, ID_TAB_GENERAL);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "主窗口设置",
+                btn,
+                WINDOW_EX_STYLE(0),
+                14,
+                10,
+                104,
+                28,
+                ID_TAB_MAIN,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "任务栏窗口设置",
+                btn,
+                WINDOW_EX_STYLE(0),
+                120,
+                10,
+                124,
+                28,
+                ID_TAB_TASKBAR,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "常规设置",
+                btn,
+                WINDOW_EX_STYLE(0),
+                246,
+                10,
+                96,
+                28,
+                ID_TAB_GENERAL,
+            );
 
             let mut pages: [Vec<HWND>; 3] = [Vec::new(), Vec::new(), Vec::new()];
 
             // ===== Tab 0: 主窗口设置 =====
-            pages[0].push(create_child_control(hwnd, "BUTTON", "外观与皮肤", grp, WINDOW_EX_STYLE(0), 14, 46, 486, 104, 0));
-            pages[0].push(add_checkbox(hwnd, "显示悬浮主窗口", 28, 70, 180, ID_CHK_FLOAT_VISIBLE, cfg.floating.visible, chk));
-            pages[0].push(add_checkbox(hwnd, "显示更多信息 (GPU/硬盘/温度)", 226, 70, 250, ID_CHK_FLOAT_MORE, cfg.floating.show_more_info, chk));
-            pages[0].push(create_child_control(hwnd, "STATIC", "窗口不透明度 (40-255):", lbl, WINDOW_EX_STYLE(0), 28, 106, 148, 20, 0));
-            pages[0].push(create_child_control(hwnd, "EDIT", &cfg.floating.opacity.to_string(), edit, WS_EX_CLIENTEDGE, 180, 103, 66, 24, ID_EDIT_OPACITY));
-            pages[0].push(create_child_control(hwnd, "BUTTON", "更换皮肤(K)...", btn, WINDOW_EX_STYLE(0), 270, 102, 124, 26, ID_BTN_OPEN_SKIN));
+            pages[0].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "外观与皮肤",
+                grp,
+                WINDOW_EX_STYLE(0),
+                14,
+                46,
+                486,
+                104,
+                0,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "显示悬浮主窗口",
+                28,
+                70,
+                180,
+                ID_CHK_FLOAT_VISIBLE,
+                cfg.floating.visible,
+                chk,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "显示更多信息 (GPU/硬盘/温度)",
+                226,
+                70,
+                250,
+                ID_CHK_FLOAT_MORE,
+                cfg.floating.show_more_info,
+                chk,
+            ));
+            pages[0].push(create_child_control(
+                hwnd,
+                "STATIC",
+                "窗口不透明度 (40-255):",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                28,
+                106,
+                148,
+                20,
+                0,
+            ));
+            pages[0].push(create_child_control(
+                hwnd,
+                "EDIT",
+                &cfg.floating.opacity.to_string(),
+                edit,
+                WS_EX_CLIENTEDGE,
+                180,
+                103,
+                66,
+                24,
+                ID_EDIT_OPACITY,
+            ));
+            pages[0].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "更换皮肤(K)...",
+                btn,
+                WINDOW_EX_STYLE(0),
+                270,
+                102,
+                124,
+                26,
+                ID_BTN_OPEN_SKIN,
+            ));
 
-            pages[0].push(create_child_control(hwnd, "BUTTON", "窗口行为", grp, WINDOW_EX_STYLE(0), 14, 160, 486, 108, 0));
-            pages[0].push(add_checkbox(hwnd, "总是置顶", 28, 184, 175, ID_CHK_FLOAT_TOPMOST, cfg.floating.always_on_top, chk));
-            pages[0].push(add_checkbox(hwnd, "鼠标穿透", 226, 184, 175, ID_CHK_FLOAT_PENETRATE, cfg.floating.mouse_penetrate, chk));
-            pages[0].push(add_checkbox(hwnd, "锁定窗口位置", 28, 212, 175, ID_CHK_FLOAT_LOCK, cfg.floating.lock_position, chk));
-            pages[0].push(add_checkbox(hwnd, "有程序全屏时自动隐藏", 226, 212, 220, ID_CHK_FLOAT_FS_HIDE, cfg.floating.hide_on_fullscreen, chk));
-            pages[0].push(add_checkbox(hwnd, "贴边自动吸附屏幕边缘", 28, 240, 220, ID_CHK_FLOAT_SNAP, cfg.floating.snap_to_screen_edge, chk));
+            pages[0].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "窗口行为",
+                grp,
+                WINDOW_EX_STYLE(0),
+                14,
+                160,
+                486,
+                108,
+                0,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "总是置顶",
+                28,
+                184,
+                175,
+                ID_CHK_FLOAT_TOPMOST,
+                cfg.floating.always_on_top,
+                chk,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "鼠标穿透",
+                226,
+                184,
+                175,
+                ID_CHK_FLOAT_PENETRATE,
+                cfg.floating.mouse_penetrate,
+                chk,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "锁定窗口位置",
+                28,
+                212,
+                175,
+                ID_CHK_FLOAT_LOCK,
+                cfg.floating.lock_position,
+                chk,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "有程序全屏时自动隐藏",
+                226,
+                212,
+                220,
+                ID_CHK_FLOAT_FS_HIDE,
+                cfg.floating.hide_on_fullscreen,
+                chk,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "贴边自动吸附屏幕边缘",
+                28,
+                240,
+                220,
+                ID_CHK_FLOAT_SNAP,
+                cfg.floating.snap_to_screen_edge,
+                chk,
+            ));
 
-            pages[0].push(create_child_control(hwnd, "BUTTON", "网速与单位格式", grp, WINDOW_EX_STYLE(0), 14, 278, 486, 110, 0));
-            pages[0].push(add_checkbox(hwnd, "网速单位使用 b (比特/秒)", 28, 304, 200, ID_CHK_BITS_UNIT, cfg.general.speed_unit == SpeedUnit::BitsPerSec, chk));
-            pages[0].push(add_checkbox(hwnd, "网速显示简洁模式 (K/M/G)", 246, 304, 220, ID_CHK_SHORT_UNIT, cfg.general.speed_short_mode, chk));
-            pages[0].push(add_checkbox(hwnd, "交换上传和下载的位置", 28, 334, 200, ID_CHK_SWAP_UD, cfg.general.swap_up_down, chk));
-            pages[0].push(add_checkbox(hwnd, "数值和单位用空格分隔", 246, 334, 220, ID_CHK_SPACE_SEP, cfg.general.separate_value_unit_with_space, chk));
+            pages[0].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "网速与单位格式",
+                grp,
+                WINDOW_EX_STYLE(0),
+                14,
+                278,
+                486,
+                110,
+                0,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "网速单位使用 b (比特/秒)",
+                28,
+                304,
+                200,
+                ID_CHK_BITS_UNIT,
+                cfg.general.speed_unit == SpeedUnit::BitsPerSec,
+                chk,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "网速显示简洁模式 (K/M/G)",
+                246,
+                304,
+                220,
+                ID_CHK_SHORT_UNIT,
+                cfg.general.speed_short_mode,
+                chk,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "交换上传和下载的位置",
+                28,
+                334,
+                200,
+                ID_CHK_SWAP_UD,
+                cfg.general.swap_up_down,
+                chk,
+            ));
+            pages[0].push(add_checkbox(
+                hwnd,
+                "数值和单位用空格分隔",
+                246,
+                334,
+                220,
+                ID_CHK_SPACE_SEP,
+                cfg.general.separate_value_unit_with_space,
+                chk,
+            ));
 
             // ===== Tab 1: 任务栏窗口设置 (matches option.jpg) =====
-            pages[1].push(create_child_control(hwnd, "BUTTON", "颜色和字体", grp, WINDOW_EX_STYLE(0), 14, 46, 486, 126, 0));
-            pages[1].push(add_checkbox(hwnd, "启用任务栏窗口显示", 28, 70, 190, ID_CHK_TB_ENABLED, cfg.taskbar.enabled, chk));
-            pages[1].push(add_checkbox(hwnd, "背景透明 (融入任务栏)", 240, 70, 220, ID_CHK_TB_TRANSPARENT, cfg.taskbar.transparent_bg, chk));
-            pages[1].push(add_checkbox(hwnd, "自动适应 Windows 深/浅色主题", 28, 98, 220, ID_CHK_TB_AUTO_THEME, cfg.taskbar.auto_adapt_theme, chk));
-            pages[1].push(add_checkbox(hwnd, "指定每个项目的颜色 (彩色)", 240, 98, 220, ID_CHK_TB_COLORFUL, cfg.taskbar.colorful_items, chk));
-            pages[1].push(create_child_control(hwnd, "STATIC", "字体大小 (9-24):", lbl, WINDOW_EX_STYLE(0), 28, 132, 114, 20, 0));
-            pages[1].push(create_child_control(hwnd, "EDIT", &cfg.taskbar.font_size.to_string(), edit, WS_EX_CLIENTEDGE, 146, 129, 58, 24, ID_EDIT_TB_FONT_SIZE));
+            pages[1].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "颜色和字体",
+                grp,
+                WINDOW_EX_STYLE(0),
+                14,
+                46,
+                486,
+                126,
+                0,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "启用任务栏窗口显示",
+                28,
+                70,
+                190,
+                ID_CHK_TB_ENABLED,
+                cfg.taskbar.enabled,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "背景透明 (融入任务栏)",
+                240,
+                70,
+                220,
+                ID_CHK_TB_TRANSPARENT,
+                cfg.taskbar.transparent_bg,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "自动适应 Windows 深/浅色主题",
+                28,
+                98,
+                220,
+                ID_CHK_TB_AUTO_THEME,
+                cfg.taskbar.auto_adapt_theme,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "指定每个项目的颜色 (彩色)",
+                240,
+                98,
+                220,
+                ID_CHK_TB_COLORFUL,
+                cfg.taskbar.colorful_items,
+                chk,
+            ));
+            pages[1].push(create_child_control(
+                hwnd,
+                "STATIC",
+                "字体大小 (9-24):",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                28,
+                132,
+                114,
+                20,
+                0,
+            ));
+            pages[1].push(create_child_control(
+                hwnd,
+                "EDIT",
+                &cfg.taskbar.font_size.to_string(),
+                edit,
+                WS_EX_CLIENTEDGE,
+                146,
+                129,
+                58,
+                24,
+                ID_EDIT_TB_FONT_SIZE,
+            ));
 
-            pages[1].push(create_child_control(hwnd, "BUTTON", "任务栏显示项目", grp, WINDOW_EX_STYLE(0), 14, 182, 486, 112, 0));
-            pages[1].push(add_checkbox(hwnd, "网速 (上传 / 下载)", 28, 206, 180, ID_CHK_TB_NET, cfg.taskbar.show_net_speed, chk));
-            pages[1].push(add_checkbox(hwnd, "CPU / 内存利用率", 240, 206, 200, ID_CHK_TB_CPU_MEM, cfg.taskbar.show_cpu_memory, chk));
-            pages[1].push(add_checkbox(hwnd, "GPU / 硬盘利用率", 28, 234, 180, ID_CHK_TB_GPU_DISK, cfg.taskbar.show_gpu_disk, chk));
-            pages[1].push(add_checkbox(hwnd, "CPU / GPU 温度", 240, 234, 200, ID_CHK_TB_TEMP, cfg.taskbar.show_temperatures, chk));
-            pages[1].push(add_checkbox(hwnd, "硬盘 / 主板温度", 28, 262, 180, ID_CHK_TB_EXTRA_TEMP, cfg.taskbar.show_extra_temps, chk));
-            pages[1].push(add_checkbox(hwnd, "CPU 主频 / 今日流量", 240, 262, 200, ID_CHK_TB_FREQ_TRAFFIC, cfg.taskbar.show_freq_traffic, chk));
+            pages[1].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "任务栏显示项目",
+                grp,
+                WINDOW_EX_STYLE(0),
+                14,
+                182,
+                486,
+                112,
+                0,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "网速 (上传 / 下载)",
+                28,
+                206,
+                180,
+                ID_CHK_TB_NET,
+                cfg.taskbar.show_net_speed,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "CPU / 内存利用率",
+                240,
+                206,
+                200,
+                ID_CHK_TB_CPU_MEM,
+                cfg.taskbar.show_cpu_memory,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "GPU / 硬盘利用率",
+                28,
+                234,
+                180,
+                ID_CHK_TB_GPU_DISK,
+                cfg.taskbar.show_gpu_disk,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "CPU / GPU 温度",
+                240,
+                234,
+                200,
+                ID_CHK_TB_TEMP,
+                cfg.taskbar.show_temperatures,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "硬盘 / 主板温度",
+                28,
+                262,
+                180,
+                ID_CHK_TB_EXTRA_TEMP,
+                cfg.taskbar.show_extra_temps,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "CPU 主频 / 今日流量",
+                240,
+                262,
+                200,
+                ID_CHK_TB_FREQ_TRAFFIC,
+                cfg.taskbar.show_freq_traffic,
+                chk,
+            ));
 
-            pages[1].push(create_child_control(hwnd, "BUTTON", "排版与位置", grp, WINDOW_EX_STYLE(0), 14, 304, 486, 86, 0));
-            pages[1].push(add_checkbox(hwnd, "数值右对齐", 28, 328, 140, ID_CHK_TB_RIGHT_ALIGN, cfg.taskbar.value_right_align, chk));
-            pages[1].push(add_checkbox(hwnd, "水平单行排列", 180, 328, 140, ID_CHK_TB_HORIZONTAL, cfg.taskbar.horizontal_arrange, chk));
-            pages[1].push(add_checkbox(hwnd, "显示资源占用条", 336, 328, 150, ID_CHK_TB_GRAPH, cfg.taskbar.show_resource_graph, chk));
-            pages[1].push(add_checkbox(hwnd, "显示在任务栏左侧 (Win11 适用)", 28, 356, 230, ID_CHK_TB_LEFT, cfg.taskbar.position_on_left, chk));
-            pages[1].push(add_checkbox(hwnd, "显示已加载插件项目", 276, 356, 200, ID_CHK_TB_PLUGINS, cfg.taskbar.show_plugins, chk));
+            pages[1].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "排版与位置",
+                grp,
+                WINDOW_EX_STYLE(0),
+                14,
+                304,
+                486,
+                86,
+                0,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "数值右对齐",
+                28,
+                328,
+                140,
+                ID_CHK_TB_RIGHT_ALIGN,
+                cfg.taskbar.value_right_align,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "水平单行排列",
+                180,
+                328,
+                140,
+                ID_CHK_TB_HORIZONTAL,
+                cfg.taskbar.horizontal_arrange,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "显示资源占用条",
+                336,
+                328,
+                150,
+                ID_CHK_TB_GRAPH,
+                cfg.taskbar.show_resource_graph,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "显示在任务栏左侧 (Win11 适用)",
+                28,
+                356,
+                230,
+                ID_CHK_TB_LEFT,
+                cfg.taskbar.position_on_left,
+                chk,
+            ));
+            pages[1].push(add_checkbox(
+                hwnd,
+                "显示已加载插件项目",
+                276,
+                356,
+                200,
+                ID_CHK_TB_PLUGINS,
+                cfg.taskbar.show_plugins,
+                chk,
+            ));
 
             // ===== Tab 2: 常规设置 =====
-            pages[2].push(create_child_control(hwnd, "BUTTON", "应用与采集设置", grp, WINDOW_EX_STYLE(0), 14, 46, 486, 152, 0));
-            pages[2].push(add_checkbox(hwnd, "开机时自动运行", 28, 72, 200, ID_CHK_AUTOSTART, cfg.general.auto_start, chk));
-            pages[2].push(add_checkbox(hwnd, "自动记录每日历史流量", 246, 72, 220, ID_CHK_RECORD_HIST, cfg.general.record_history, chk));
-            pages[2].push(add_checkbox(hwnd, "启用硬件温度监控", 28, 102, 200, ID_CHK_ENABLE_TEMP, cfg.general.enable_hardware_temperature, chk));
-            pages[2].push(add_checkbox(hwnd, "温度使用华氏度 (℉)", 246, 102, 220, ID_CHK_FAHRENHEIT, cfg.general.temperature_unit == TemperatureUnit::Fahrenheit, chk));
-            pages[2].push(create_child_control(hwnd, "STATIC", "数据刷新间隔 (ms, 250-5000):", lbl, WINDOW_EX_STYLE(0), 28, 140, 195, 20, 0));
-            pages[2].push(create_child_control(hwnd, "EDIT", &cfg.general.refresh_interval_ms.to_string(), edit, WS_EX_CLIENTEDGE, 230, 137, 80, 24, ID_EDIT_INTERVAL));
+            pages[2].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "应用与采集设置",
+                grp,
+                WINDOW_EX_STYLE(0),
+                14,
+                46,
+                486,
+                152,
+                0,
+            ));
+            pages[2].push(add_checkbox(
+                hwnd,
+                "开机时自动运行",
+                28,
+                72,
+                200,
+                ID_CHK_AUTOSTART,
+                cfg.general.auto_start,
+                chk,
+            ));
+            pages[2].push(add_checkbox(
+                hwnd,
+                "自动记录每日历史流量",
+                246,
+                72,
+                220,
+                ID_CHK_RECORD_HIST,
+                cfg.general.record_history,
+                chk,
+            ));
+            pages[2].push(add_checkbox(
+                hwnd,
+                "启用硬件温度监控",
+                28,
+                102,
+                200,
+                ID_CHK_ENABLE_TEMP,
+                cfg.general.enable_hardware_temperature,
+                chk,
+            ));
+            pages[2].push(add_checkbox(
+                hwnd,
+                "温度使用华氏度 (℉)",
+                246,
+                102,
+                220,
+                ID_CHK_FAHRENHEIT,
+                cfg.general.temperature_unit == TemperatureUnit::Fahrenheit,
+                chk,
+            ));
+            pages[2].push(create_child_control(
+                hwnd,
+                "STATIC",
+                "数据刷新间隔 (ms, 250-5000):",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                28,
+                140,
+                195,
+                20,
+                0,
+            ));
+            pages[2].push(create_child_control(
+                hwnd,
+                "EDIT",
+                &cfg.general.refresh_interval_ms.to_string(),
+                edit,
+                WS_EX_CLIENTEDGE,
+                230,
+                137,
+                80,
+                24,
+                ID_EDIT_INTERVAL,
+            ));
 
-            pages[2].push(create_child_control(hwnd, "BUTTON", "通知消息", grp, WINDOW_EX_STYLE(0), 14, 210, 486, 124, 0));
-            pages[2].push(add_checkbox(hwnd, "内存利用率达到 85% 时弹出气泡通知", 28, 238, 360, ID_CHK_ALERT_MEM, cfg.general.notifications.memory_tip_enable, chk));
-            pages[2].push(add_checkbox(hwnd, "CPU 温度达到 85℃ 时弹出气泡通知", 28, 268, 360, ID_CHK_ALERT_CPU_TEMP, cfg.general.notifications.cpu_temp_tip_enable, chk));
-            pages[2].push(add_checkbox(hwnd, "今日流量达到 1024 MB 时弹出气泡通知", 28, 298, 360, ID_CHK_ALERT_TRAFFIC, cfg.general.notifications.traffic_tip_enable, chk));
+            pages[2].push(create_child_control(
+                hwnd,
+                "BUTTON",
+                "通知消息",
+                grp,
+                WINDOW_EX_STYLE(0),
+                14,
+                210,
+                486,
+                124,
+                0,
+            ));
+            pages[2].push(add_checkbox(
+                hwnd,
+                "内存利用率达到 85% 时弹出气泡通知",
+                28,
+                238,
+                360,
+                ID_CHK_ALERT_MEM,
+                cfg.general.notifications.memory_tip_enable,
+                chk,
+            ));
+            pages[2].push(add_checkbox(
+                hwnd,
+                "CPU 温度达到 85℃ 时弹出气泡通知",
+                28,
+                268,
+                360,
+                ID_CHK_ALERT_CPU_TEMP,
+                cfg.general.notifications.cpu_temp_tip_enable,
+                chk,
+            ));
+            pages[2].push(add_checkbox(
+                hwnd,
+                "今日流量达到 1024 MB 时弹出气泡通知",
+                28,
+                298,
+                360,
+                ID_CHK_ALERT_TRAFFIC,
+                cfg.general.notifications.traffic_tip_enable,
+                chk,
+            ));
 
             // Footer buttons matching original TrafficMonitor: 确定 / 取消 / 应用
-            let _ = create_child_control(hwnd, "BUTTON", "确定", btn, WINDOW_EX_STYLE(0), 220, 412, 86, 30, ID_BTN_OK);
-            let _ = create_child_control(hwnd, "BUTTON", "取消", btn, WINDOW_EX_STYLE(0), 316, 412, 86, 30, ID_BTN_CANCEL);
-            let _ = create_child_control(hwnd, "BUTTON", "应用", btn, WINDOW_EX_STYLE(0), 412, 412, 86, 30, ID_BTN_APPLY);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "确定",
+                btn,
+                WINDOW_EX_STYLE(0),
+                220,
+                412,
+                86,
+                30,
+                ID_BTN_OK,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "取消",
+                btn,
+                WINDOW_EX_STYLE(0),
+                316,
+                412,
+                86,
+                30,
+                ID_BTN_CANCEL,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "应用",
+                btn,
+                WINDOW_EX_STYLE(0),
+                412,
+                412,
+                86,
+                30,
+                ID_BTN_APPLY,
+            );
 
             TAB_PAGES.with(|cell| {
                 if let Ok(mut guard) = cell.try_borrow_mut() {
