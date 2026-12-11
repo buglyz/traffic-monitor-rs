@@ -3,6 +3,7 @@
 mod config;
 mod error;
 mod monitor;
+mod plugin;
 mod skin;
 mod ui;
 mod win32;

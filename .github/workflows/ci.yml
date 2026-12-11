@@ -30,14 +30,36 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
       - name: Run Clippy
-        run: cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+        shell: pwsh
+        run: |
+          $output = & cargo clippy --all-targets --target x86_64-pc-windows-msvc --message-format=short -- -D warnings 2>&1
+          $code = $LASTEXITCODE
+          $output | ForEach-Object {
+            Write-Host $_
+            if ($_ -match '^([^:]+):(\d+):(\d+):\s*(error|warning):\s*(.+)$') {
+              Write-Host "::error file=$($Matches[1]),line=$($Matches[2]),col=$($Matches[3])::$($Matches[4]): $($Matches[5])"
+            }
+          }
+          if ($code -ne 0) { exit $code }
 
       - name: Run unit tests
         run: cargo test --target x86_64-pc-windows-msvc
+
+      - name: Check formatting
+        shell: pwsh
+        run: |
+          $output = & cargo fmt --all -- --check 2>&1
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $output | Select-Object -First 40 | ForEach-Object {
+              Write-Host $_
+              if ($_ -match '^Diff in (.+) at line (\d+):') {
+                Write-Host "::error file=$($Matches[1]),line=$($Matches[2])::rustfmt diff at line $($Matches[2])"
+              }
+            }
+            exit $code
+          }
 
       - name: Build release binary
         run: cargo build --release --target x86_64-pc-windows-msvc
@@ -47,6 +69,7 @@ jobs:
         run: |
           $dist = "dist/traffic-monitor-rs-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          New-Item -ItemType Directory -Force -Path "$dist/plugins" | Out-Null
           Copy-Item "target/x86_64-pc-windows-msvc/release/traffic-monitor.exe" "$dist/"
           Copy-Item -Recurse "assets/skins" "$dist/skins"
           Copy-Item "README.md" "$dist/"

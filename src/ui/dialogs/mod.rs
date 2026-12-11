@@ -1,8 +1,11 @@
 pub mod info_dialogs;
+pub mod plugin_skin_dialogs;
 pub mod settings_dialog;
 
 #[cfg(windows)]
 pub use info_dialogs::{show_history_dialog, show_network_info_dialog};
+#[cfg(windows)]
+pub use plugin_skin_dialogs::{show_plugin_manager_dialog, show_skin_dialog};
 #[cfg(windows)]
 pub use settings_dialog::show_settings_dialog;
 
@@ -11,8 +14,10 @@ pub(crate) mod helpers {
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
     use windows::Win32::Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject, HGDIOBJ};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, HMENU, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT,
+        CreateWindowExW, HMENU, SW_SHOWNORMAL, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE,
+        WM_SETFONT,
     };
     use windows::core::PCWSTR;
 
@@ -23,6 +28,23 @@ pub(crate) mod helpers {
         unsafe { GetModuleHandleW(PCWSTR::null()) }
             .map(|m| HINSTANCE(m.0))
             .unwrap_or_default()
+    }
+
+    pub fn open_folder_in_explorer(path: &std::path::Path) {
+        let _ = std::fs::create_dir_all(path);
+        let verb = to_wide("open");
+        let target = to_wide(&path.to_string_lossy());
+        // SAFETY: Opens directory in Windows Explorer via ShellExecuteW.
+        unsafe {
+            let _ = ShellExecuteW(
+                HWND::default(),
+                PCWSTR(verb.as_ptr()),
+                PCWSTR(target.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            );
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

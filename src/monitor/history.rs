@@ -1,11 +1,22 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use chrono::{Datelike, Local};
+use chrono::{Datelike, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppResult;
+
+/// Multi-granularity history grouping modes matching original TrafficMonitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryViewType {
+    Day,
+    Week,
+    Month,
+    Quarter,
+    Year,
+}
 
 /// Daily recorded upload and download totals in bytes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -58,6 +69,22 @@ impl TrafficHistory {
         Ok(())
     }
 
+    pub fn export_csv(&self, path: &Path) -> AppResult<()> {
+        let mut csv = String::from("Date,UploadBytes,DownloadBytes,TotalBytes\r\n");
+        for (date, item) in &self.daily {
+            let _ = write!(
+                csv,
+                "{},{},{},{}\r\n",
+                date,
+                item.upload_bytes,
+                item.download_bytes,
+                item.total_bytes()
+            );
+        }
+        fs::write(path, csv)?;
+        Ok(())
+    }
+
     pub fn record_today(&mut self, upload_delta: u64, download_delta: u64) {
         if upload_delta == 0 && download_delta == 0 {
             return;
@@ -73,7 +100,6 @@ impl TrafficHistory {
         self.dirty_updates = self.dirty_updates.saturating_add(1);
     }
 
-    /// Returns true when enough ticks have accumulated to warrant a periodic disk flush.
     pub fn should_flush(&self) -> bool {
         self.dirty_updates >= 30
     }
@@ -108,13 +134,34 @@ impl TrafficHistory {
         summary
     }
 
-    /// Return recent daily entries ordered newest-first.
-    pub fn recent_days(&self, limit: usize) -> Vec<(String, DailyTraffic)> {
-        self.daily
-            .iter()
+    /// Aggregate daily records by Day / Week / Month / Quarter / Year, newest first.
+    pub fn grouped(&self, view: HistoryViewType, limit: usize) -> Vec<(String, DailyTraffic)> {
+        let mut buckets: BTreeMap<String, DailyTraffic> = BTreeMap::new();
+        for (date_str, item) in &self.daily {
+            let bucket_key = match view {
+                HistoryViewType::Day => date_str.clone(),
+                HistoryViewType::Week => NaiveDate::parse_from_str(date_str, "%Y-%m-%d")
+                    .map(|d| {
+                        let iso = d.iso_week();
+                        format!("{:04}-W{:02}", iso.year(), iso.week())
+                    })
+                    .unwrap_or_else(|_| date_str.clone()),
+                HistoryViewType::Month => date_str.get(0..7).unwrap_or(date_str).to_owned(),
+                HistoryViewType::Quarter => NaiveDate::parse_from_str(date_str, "%Y-%m-%d")
+                    .map(|d| {
+                        let q = (d.month() - 1) / 3 + 1;
+                        format!("{:04}-Q{q}", d.year())
+                    })
+                    .unwrap_or_else(|_| date_str.clone()),
+                HistoryViewType::Year => date_str.get(0..4).unwrap_or(date_str).to_owned(),
+            };
+            let entry = buckets.entry(bucket_key).or_default();
+            add_into(entry, item);
+        }
+        buckets
+            .into_iter()
             .rev()
             .take(limit)
-            .map(|(k, v)| (k.clone(), v.clone()))
             .collect()
     }
 }
@@ -135,7 +182,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn summarizes_daily_monthly_yearly_and_all_time() {
+    fn groups_by_week_month_quarter_and_year() {
         let mut hist = TrafficHistory::default();
         hist.record_for_date("2025-12-31", 100, 200);
         hist.record_for_date("2026-01-15", 300, 400);
@@ -147,5 +194,13 @@ mod tests {
         assert_eq!(sum.this_month.total_bytes(), 2600);
         assert_eq!(sum.this_year.total_bytes(), 3300);
         assert_eq!(sum.all_time.total_bytes(), 3600);
+
+        let months = hist.grouped(HistoryViewType::Month, 10);
+        assert_eq!(months[0].0, "2026-02");
+        assert_eq!(months[0].1.total_bytes(), 2600);
+
+        let quarters = hist.grouped(HistoryViewType::Quarter, 10);
+        assert_eq!(quarters[0].0, "2026-Q1");
+        assert_eq!(quarters[0].1.total_bytes(), 3300);
     }
 }

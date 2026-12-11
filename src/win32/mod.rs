@@ -1,5 +1,5 @@
 #[cfg(windows)]
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::HICON;
 
@@ -62,6 +62,88 @@ pub fn enable_dpi_awareness() {
 
 #[cfg(not(windows))]
 pub fn enable_dpi_awareness() {}
+
+/// Query effective DPI for a window, defaulting to 96.
+#[cfg(windows)]
+pub fn get_window_dpi(hwnd: HWND) -> i32 {
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+
+    if hwnd.0.is_null() {
+        return 96;
+    }
+    // SAFETY: Queries DPI of a valid window handle.
+    let dpi = unsafe { GetDpiForWindow(hwnd) } as i32;
+    if dpi > 0 { dpi } else { 96 }
+}
+
+/// Detect whether another foreground application is currently running full-screen.
+#[cfg(windows)]
+pub fn is_foreground_fullscreen(ignore_hwnd: HWND) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetWindowRect,
+    };
+
+    // SAFETY: Standard read-only Win32 queries on foreground window and monitor geometry.
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || fg == ignore_hwnd {
+            return false;
+        }
+        let mut class_buf = [0u16; 64];
+        let len = GetClassNameW(fg, &mut class_buf) as usize;
+        let class_name = String::from_utf16_lossy(&class_buf[..len]);
+        if matches!(
+            class_name.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        ) {
+            return false;
+        }
+
+        let mut fg_rect = RECT::default();
+        if GetWindowRect(fg, &mut fg_rect).is_err() {
+            return false;
+        }
+        let monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(monitor, &mut mi).as_bool() {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        fg_rect.left <= m.left
+            && fg_rect.top <= m.top
+            && fg_rect.right >= m.right
+            && fg_rect.bottom >= m.bottom
+    }
+}
+
+/// Launch Windows Task Manager (`taskmgr.exe`).
+#[cfg(windows)]
+pub fn open_task_manager() {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::PCWSTR;
+
+    let verb = to_wide("open");
+    let file = to_wide("taskmgr.exe");
+    // SAFETY: Launches built-in Windows Task Manager via ShellExecuteW.
+    unsafe {
+        let _ = ShellExecuteW(
+            HWND::default(),
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
 
 /// Detect whether the Windows taskbar currently uses the light theme.
 #[cfg(windows)]
@@ -194,7 +276,7 @@ fn read_registry_dword(subkey: &str, value_name: &str) -> Option<u32> {
     ok.then_some(data)
 }
 
-/// Generate a crisp 32x32 application & tray icon at runtime (no external .ico build dependency).
+/// Generate a crisp 32x32 application & tray icon at runtime.
 #[cfg(windows)]
 pub fn create_app_icon() -> HICON {
     use std::ffi::c_void;
@@ -213,7 +295,6 @@ pub fn create_app_icon() -> HICON {
             let dy = y as i32 - 16;
             let in_badge = dx.abs() <= 13 && dy.abs() <= 13 && (dx.abs() + dy.abs()) <= 22;
             if in_badge {
-                // Dark slate background badge (BGRA)
                 pixels[idx] = 0x36;
                 pixels[idx + 1] = 0x26;
                 pixels[idx + 2] = 0x1E;
@@ -222,7 +303,6 @@ pub fn create_app_icon() -> HICON {
         }
     }
 
-    // Left up-arrow (mint green)
     for y in 8..24 {
         let half = if y < 14 { (y - 8) / 2 } else { 1 };
         let cx = 11usize;
@@ -231,7 +311,6 @@ pub fn create_app_icon() -> HICON {
         }
     }
 
-    // Right down-arrow (sky blue)
     for y in 8..24 {
         let half = if y > 18 { (24 - y) / 2 } else { 1 };
         let cx = 21usize;

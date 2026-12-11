@@ -2,8 +2,8 @@
 mod win_tray {
     use windows::Win32::Foundation::{HWND, POINT};
     use windows::Win32::UI::Shell::{
-        NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-        Shell_NotifyIconW,
+        NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+        NOTIFYICONDATAW, Shell_NotifyIconW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, HICON, HMENU, MF_CHECKED,
@@ -16,11 +16,12 @@ mod win_tray {
     use crate::config::{AdapterSelection, SpeedUnit};
     use crate::monitor::format::{format_bytes, format_percent, format_speed};
     use crate::ui::{
-        CMD_ADAPTER_ALL, CMD_ADAPTER_AUTO, CMD_ADAPTER_BASE, CMD_EXIT, CMD_SHOW_HISTORY,
-        CMD_SHOW_NET_INFO, CMD_SHOW_SETTINGS, CMD_SKIN_BASE, CMD_TOGGLE_ALWAYS_ON_TOP,
-        CMD_TOGGLE_AUTO_START, CMD_TOGGLE_FLOATING, CMD_TOGGLE_LOCK_POS, CMD_TOGGLE_MORE_INFO,
+        CMD_ADAPTER_ALL, CMD_ADAPTER_AUTO, CMD_ADAPTER_BASE, CMD_EXIT, CMD_PLUGIN_CMD_BASE,
+        CMD_SHOW_HISTORY, CMD_SHOW_NET_INFO, CMD_SHOW_PLUGIN_DLG, CMD_SHOW_SETTINGS,
+        CMD_SHOW_SKIN_DLG, CMD_SKIN_BASE, CMD_TOGGLE_ALWAYS_ON_TOP, CMD_TOGGLE_AUTO_START,
+        CMD_TOGGLE_FLOATING, CMD_TOGGLE_FULLSCREEN_HIDE, CMD_TOGGLE_LOCK_POS, CMD_TOGGLE_MORE_INFO,
         CMD_TOGGLE_PENETRATE, CMD_TOGGLE_SPEED_UNIT, CMD_TOGGLE_TASKBAR, WM_TRAY_ICON,
-        dispatch_command, with_controller,
+        dispatch_command, with_controller, with_controller_mut,
     };
     use crate::win32::to_wide;
 
@@ -34,7 +35,7 @@ mod win_tray {
 
     pub fn add_tray_icon(hwnd: HWND, icon: HICON) {
         let mut nid = build_base_nid(hwnd, icon);
-        write_tip(&mut nid.szTip, "TrafficMonitor-RS");
+        write_wide_buf(&mut nid.szTip, "TrafficMonitor-RS");
         // SAFETY: `nid.cbSize` is initialized and `hwnd` is valid.
         let _ = unsafe { Shell_NotifyIconW(NIM_ADD, &nid) };
     }
@@ -48,9 +49,13 @@ mod win_tray {
             let cpu = format_percent(snap.system.cpu_percent);
             let mem = format_percent(snap.system.memory_percent);
             let today = format_bytes(snap.traffic_summary.today.total_bytes());
-            let tip = format!(
-                "TrafficMonitor-RS\n↑ {up}  ↓ {down}\nCPU {cpu}  内存 {mem}\n今日流量: {today}"
-            );
+            let mut tip =
+                format!("↑ {up}  ↓ {down}\nCPU {cpu}  内存 {mem}\n今日: {today}");
+            let plugin_tips = ctrl.plugin_manager.collect_tooltips();
+            if let Some(first) = plugin_tips.first() {
+                tip.push('\n');
+                tip.push_str(first);
+            }
             (ctrl.floating_hwnd, ctrl.app_icon, tip)
         });
 
@@ -60,10 +65,28 @@ mod win_tray {
             }
             let mut nid = build_base_nid(hwnd, icon);
             nid.uFlags = NIF_TIP;
-            write_tip(&mut nid.szTip, &tip);
+            write_wide_buf(&mut nid.szTip, &tip);
             // SAFETY: Updates tooltip on existing tray icon.
             let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) };
         }
+    }
+
+    /// Show a Windows system tray balloon notification (used for alerts and plugin notifications).
+    pub fn show_balloon_notification(title: &str, message: &str) {
+        let handles = with_controller(|ctrl| (ctrl.floating_hwnd, ctrl.app_icon));
+        let Some((hwnd, icon)) = handles else {
+            return;
+        };
+        if hwnd.0.is_null() {
+            return;
+        }
+        let mut nid = build_base_nid(hwnd, icon);
+        nid.uFlags = NIF_INFO;
+        nid.dwInfoFlags = NIIF_INFO;
+        write_wide_buf(&mut nid.szInfoTitle, title);
+        write_wide_buf(&mut nid.szInfo, message);
+        // SAFETY: Triggers Windows tray balloon notification on existing tray icon.
+        let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) };
     }
 
     pub fn remove_tray_icon(hwnd: HWND) {
@@ -82,14 +105,17 @@ mod win_tray {
 
     /// Display the unified right-click context menu at the current cursor position.
     pub fn show_context_menu(owner: HWND) {
-        let snapshot = with_controller(|ctrl| {
+        let snapshot = with_controller_mut(|ctrl| {
+            ctrl.reload_skin_list();
+            ctrl.cached_plugin_commands = ctrl.plugin_manager.collect_commands();
             (
                 ctrl.config.clone(),
                 ctrl.monitor.latest.adapters.clone(),
                 ctrl.available_skins.clone(),
+                ctrl.cached_plugin_commands.clone(),
             )
         });
-        let Some((cfg, adapters, skins)) = snapshot else {
+        let Some((cfg, adapters, skins, plugin_cmds)) = snapshot else {
             return;
         };
 
@@ -99,7 +125,6 @@ mod win_tray {
                 return;
             };
 
-            // Network adapter submenu
             if let Ok(net_menu) = CreatePopupMenu() {
                 let auto_flag = matches!(cfg.general.adapter, AdapterSelection::Auto);
                 let all_flag = matches!(cfg.general.adapter, AdapterSelection::All);
@@ -118,13 +143,29 @@ mod win_tray {
                 append_submenu(menu, net_menu, "选择网络连接");
             }
 
-            // Skin submenu
             if let Ok(skin_menu) = CreatePopupMenu() {
                 for (idx, skin_id) in skins.iter().take(32).enumerate() {
                     let checked = cfg.floating.skin_name == *skin_id;
                     append_check(skin_menu, CMD_SKIN_BASE + idx as u32, skin_id, checked);
                 }
+                append_sep(skin_menu);
+                append_item(skin_menu, CMD_SHOW_SKIN_DLG, "更多皮肤设置...");
                 append_submenu(menu, skin_menu, "更换皮肤");
+            }
+
+            if !plugin_cmds.is_empty()
+                && let Ok(cmd_menu) = CreatePopupMenu()
+            {
+                for (idx, cmd) in plugin_cmds.iter().take(48).enumerate() {
+                    let label = format!("[{}] {}", cmd.plugin_name, cmd.command_name);
+                    append_check(
+                        cmd_menu,
+                        CMD_PLUGIN_CMD_BASE + idx as u32,
+                        &label,
+                        cmd.checked,
+                    );
+                }
+                append_submenu(menu, cmd_menu, "插件命令");
             }
 
             append_sep(menu);
@@ -155,16 +196,23 @@ mod win_tray {
                 "锁定窗口位置",
                 cfg.floating.lock_position,
             );
+            append_check(
+                menu,
+                CMD_TOGGLE_FULLSCREEN_HIDE,
+                "全屏时隐藏主窗口",
+                cfg.floating.hide_on_fullscreen,
+            );
 
             let unit_label = match cfg.general.speed_unit {
-                SpeedUnit::BytesPerSec => "网速单位: B/s (点击切换 b/s)",
-                SpeedUnit::BitsPerSec => "网速单位: b/s (点击切换 B/s)",
+                SpeedUnit::BytesPerSec => "网速单位: B/s (切换 b/s)",
+                SpeedUnit::BitsPerSec => "网速单位: b/s (切换 B/s)",
             };
             append_item(menu, CMD_TOGGLE_SPEED_UNIT, unit_label);
 
             append_sep(menu);
             append_item(menu, CMD_SHOW_NET_INFO, "网络详细信息...");
             append_item(menu, CMD_SHOW_HISTORY, "历史流量统计...");
+            append_item(menu, CMD_SHOW_PLUGIN_DLG, "插件管理...");
             append_item(menu, CMD_SHOW_SETTINGS, "选项设置...");
             append_check(
                 menu,
@@ -208,9 +256,9 @@ mod win_tray {
         }
     }
 
-    fn write_tip(dst: &mut [u16; 128], text: &str) {
+    fn write_wide_buf<const N: usize>(dst: &mut [u16; N], text: &str) {
         dst.fill(0);
-        for (slot, ch) in dst.iter_mut().take(127).zip(text.encode_utf16()) {
+        for (slot, ch) in dst.iter_mut().take(N.saturating_sub(1)).zip(text.encode_utf16()) {
             *slot = ch;
         }
     }

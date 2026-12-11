@@ -1,0 +1,294 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+/// Hardware temperature readings in degrees Celsius (`None` means sensor unavailable).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TemperatureSnapshot {
+    pub cpu_c: Option<f32>,
+    pub gpu_c: Option<f32>,
+    pub hdd_c: Option<f32>,
+    pub mainboard_c: Option<f32>,
+    pub nvml_gpu_util: Option<f32>,
+}
+
+/// Non-blocking background temperature monitor combining NVML, LHM/OHM WMI, and ACPI WMI.
+pub struct TemperatureMonitor {
+    latest: Arc<Mutex<TemperatureSnapshot>>,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl TemperatureMonitor {
+    pub fn start(enabled: bool) -> Self {
+        let latest = Arc::new(Mutex::new(TemperatureSnapshot::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let worker = if enabled {
+            let latest_bg = Arc::clone(&latest);
+            let stop_bg = Arc::clone(&stop);
+            thread::Builder::new()
+                .name("tm-temp-poller".to_owned())
+                .spawn(move || poll_loop(latest_bg, stop_bg))
+                .ok()
+        } else {
+            None
+        };
+
+        Self {
+            latest,
+            stop,
+            worker,
+        }
+    }
+
+    pub fn snapshot(&self) -> TemperatureSnapshot {
+        self.latest.lock().map(|g| *g).unwrap_or_default()
+    }
+}
+
+impl Drop for TemperatureMonitor {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn poll_loop(latest: Arc<Mutex<TemperatureSnapshot>>, stop: Arc<AtomicBool>) {
+    let nvml = NvmlProbe::try_load();
+    let wmi_com = wmi::COMLibrary::new().ok();
+
+    while !stop.load(Ordering::Relaxed) {
+        let mut snap = TemperatureSnapshot::default();
+
+        if let Some(ref probe) = nvml {
+            let (temp, util) = probe.sample();
+            snap.gpu_c = temp;
+            snap.nvml_gpu_util = util;
+        }
+
+        if let Some(com) = wmi_com {
+            query_lhm_or_ohm(com, &mut snap);
+            if snap.cpu_c.is_none() && snap.mainboard_c.is_none() {
+                query_acpi_thermal(com, &mut snap);
+            }
+        }
+
+        if let Ok(mut guard) = latest.lock() {
+            *guard = snap;
+        }
+
+        for _ in 0..20 {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn poll_loop(_latest: Arc<Mutex<TemperatureSnapshot>>, _stop: Arc<AtomicBool>) {}
+
+#[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct WmiHardwareSensor {
+    name: Option<String>,
+    identifier: Option<String>,
+    value: Option<f32>,
+}
+
+#[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct AcpiThermalZone {
+    current_temperature: Option<u32>,
+}
+
+#[cfg(windows)]
+fn query_lhm_or_ohm(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot) {
+    for ns in [r"ROOT\LibreHardwareMonitor", r"ROOT\OpenHardwareMonitor"] {
+        let Ok(conn) = wmi::WMIConnection::with_namespace_path(ns, com) else {
+            continue;
+        };
+        let Ok(rows): Result<Vec<WmiHardwareSensor>, _> = conn.raw_query(
+            "SELECT Name, Identifier, Value FROM Sensor WHERE SensorType = 'Temperature'",
+        ) else {
+            continue;
+        };
+        if rows.is_empty() {
+            continue;
+        }
+        for row in rows {
+            let Some(val) = row.value else {
+                continue;
+            };
+            if !val.is_finite() || !(1.0..=150.0).contains(&val) {
+                continue;
+            }
+            let ident = row.identifier.unwrap_or_default().to_ascii_lowercase();
+            let name = row.name.unwrap_or_default().to_ascii_lowercase();
+
+            if ident.contains("cpu") || name.contains("cpu") || name.contains("core") {
+                if snap.cpu_c.is_none() || name.contains("package") {
+                    snap.cpu_c = Some(val);
+                }
+            } else if ident.contains("gpu") || name.contains("gpu") {
+                if snap.gpu_c.is_none() || name.contains("core") {
+                    snap.gpu_c = Some(val);
+                }
+            } else if ident.contains("hdd")
+                || ident.contains("nvme")
+                || ident.contains("ssd")
+                || name.contains("drive")
+            {
+                if snap.hdd_c.is_none() {
+                    snap.hdd_c = Some(val);
+                }
+            } else if (ident.contains("lpc") || ident.contains("mainboard") || name.contains("board"))
+                && snap.mainboard_c.is_none()
+            {
+                snap.mainboard_c = Some(val);
+            }
+        }
+        return;
+    }
+}
+
+#[cfg(windows)]
+fn query_acpi_thermal(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot) {
+    let Ok(conn) = wmi::WMIConnection::with_namespace_path(r"ROOT\WMI", com) else {
+        return;
+    };
+    let Ok(zones): Result<Vec<AcpiThermalZone>, _> =
+        conn.raw_query("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature")
+    else {
+        return;
+    };
+    for zone in zones {
+        if let Some(raw) = zone.current_temperature {
+            let celsius = (raw as f32 / 10.0) - 273.15;
+            if (5.0..=130.0).contains(&celsius) {
+                if snap.cpu_c.is_none() {
+                    snap.cpu_c = Some(celsius);
+                } else if snap.mainboard_c.is_none() {
+                    snap.mainboard_c = Some(celsius);
+                }
+            }
+        }
+    }
+}
+
+/// Optional NVIDIA NVML dynamic library probe (zero administrator rights required).
+#[cfg(windows)]
+struct NvmlProbe {
+    module: windows::Win32::Foundation::HMODULE,
+    device: *mut std::ffi::c_void,
+    fn_get_temp: unsafe extern "C" fn(*mut std::ffi::c_void, u32, *mut u32) -> u32,
+    fn_get_util: unsafe extern "C" fn(*mut std::ffi::c_void, *mut NvmlUtilization) -> u32,
+    fn_shutdown: unsafe extern "C" fn() -> u32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Default)]
+struct NvmlUtilization {
+    gpu: u32,
+    memory: u32,
+}
+
+#[cfg(windows)]
+impl NvmlProbe {
+    fn try_load() -> Option<Self> {
+        use windows::Win32::Foundation::FreeLibrary;
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows::core::{PCSTR, PCWSTR};
+
+        use crate::win32::to_wide;
+
+        let dll_name = to_wide("nvml.dll");
+        // SAFETY: Dynamically loads optional NVIDIA driver DLL if installed on the system.
+        let module = unsafe { LoadLibraryW(PCWSTR(dll_name.as_ptr())) }.ok()?;
+
+        // SAFETY: Look up standard C ABI NVML exports and transmute to exact C signatures.
+        unsafe {
+            let init_sym = GetProcAddress(module, PCSTR(c"nvmlInit_v2".as_ptr().cast()));
+            let handle_sym =
+                GetProcAddress(module, PCSTR(c"nvmlDeviceGetHandleByIndex_v2".as_ptr().cast()));
+            let temp_sym =
+                GetProcAddress(module, PCSTR(c"nvmlDeviceGetTemperature".as_ptr().cast()));
+            let util_sym = GetProcAddress(
+                module,
+                PCSTR(c"nvmlDeviceGetUtilizationRates".as_ptr().cast()),
+            );
+            let shutdown_sym = GetProcAddress(module, PCSTR(c"nvmlShutdown".as_ptr().cast()));
+
+            let (Some(init_f), Some(handle_f), Some(temp_f), Some(util_f), Some(shut_f)) =
+                (init_sym, handle_sym, temp_sym, util_sym, shutdown_sym)
+            else {
+                let _ = FreeLibrary(module);
+                return None;
+            };
+
+            let fn_init: unsafe extern "C" fn() -> u32 = std::mem::transmute(init_f);
+            let fn_handle: unsafe extern "C" fn(u32, *mut *mut std::ffi::c_void) -> u32 =
+                std::mem::transmute(handle_f);
+            let fn_get_temp: unsafe extern "C" fn(*mut std::ffi::c_void, u32, *mut u32) -> u32 =
+                std::mem::transmute(temp_f);
+            let fn_get_util: unsafe extern "C" fn(
+                *mut std::ffi::c_void,
+                *mut NvmlUtilization,
+            ) -> u32 = std::mem::transmute(util_f);
+            let fn_shutdown: unsafe extern "C" fn() -> u32 = std::mem::transmute(shut_f);
+
+            if fn_init() != 0 {
+                let _ = FreeLibrary(module);
+                return None;
+            }
+            let mut device: *mut std::ffi::c_void = std::ptr::null_mut();
+            if fn_handle(0, &mut device) != 0 || device.is_null() {
+                let _ = fn_shutdown();
+                let _ = FreeLibrary(module);
+                return None;
+            }
+
+            Some(Self {
+                module,
+                device,
+                fn_get_temp,
+                fn_get_util,
+                fn_shutdown,
+            })
+        }
+    }
+
+    fn sample(&self) -> (Option<f32>, Option<f32>) {
+        let mut temp: u32 = 0;
+        let mut util = NvmlUtilization::default();
+        // SAFETY: `self.device` is a valid NVML handle obtained during `try_load`.
+        let temp_ok = unsafe { (self.fn_get_temp)(self.device, 0, &mut temp) == 0 };
+        // SAFETY: `util` is a valid stack struct matching `nvmlUtilization_t`.
+        let util_ok = unsafe { (self.fn_get_util)(self.device, &mut util) == 0 };
+        (
+            temp_ok.then_some(temp as f32),
+            util_ok.then_some((util.gpu as f32).clamp(0.0, 100.0)),
+        )
+    }
+}
+
+#[cfg(windows)]
+impl Drop for NvmlProbe {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::FreeLibrary;
+        // SAFETY: Shut down NVML and release library handle loaded in `try_load`.
+        unsafe {
+            let _ = (self.fn_shutdown)();
+            let _ = FreeLibrary(self.module);
+        }
+    }
+}

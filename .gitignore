@@ -1,7 +1,7 @@
 /target
 *.log
 *.pdb
-config.toml
-history_traffic.json
+/config.toml
+/history_traffic.json
 .DS_Store
 Thumbs.db

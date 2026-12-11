@@ -1,26 +1,29 @@
 # TrafficMonitor-RS
 
-使用 Rust 完整重写的轻量级 Windows 桌面网速与硬件资源监控工具，对标 [zhongyang219/TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) Lite 版核心能力，静态链接 CRT，零外部运行时依赖（无需安装 MSVC Redistributable）。
+使用 Rust 完整重写的 Windows 桌面网速与硬件监控工具，全面对标 [zhongyang219/TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) 并实现 **原版 C++ DLL 插件（PluginInterface API v1~v8）二进制 ABI 兼容**。静态链接 CRT，零外部运行时依赖。
 
 ## 核心特性
 
-- **实时网速监控**：基于 Windows `GetIfTable2` / IP Helper API，支持自动选择活跃网卡、手动切换指定网卡、全部网卡流量汇总，支持 `B/s` 与 `b/s` 单位切换及自动进制换算。
-- **系统与硬件监控**：
-  - CPU 总利用率（`GetSystemTimes`）与主频（PDH 性能计数器）
-  - 内存利用率及已用/总容量（`GlobalMemoryStatusEx`）
-  - GPU 3D 引擎利用率与硬盘活动时间（PDH 性能计数器，无需管理员权限）
-- **桌面悬浮主窗口**：双缓冲 GDI 自绘、置顶、鼠标穿透、锁定位置、透明度调节、展开显示更多硬件信息、自定义皮肤切换。
-- **任务栏嵌入窗口**：自动适配 Windows 10 与 Windows 11 任务栏布局，支持浅色/深色系统主题自动适配、多指标横向/双行紧凑排布与独立配色。
-- **历史流量统计**：按日自动记录并持久化上传/下载流量，支持日/月/年汇总列表查看。
-- **网络详细信息与选项设置**：查看当前网卡 IPv4/MAC/连接速率/状态/累计流量，可视化配置常规、主窗口与任务栏参数，支持开机自启动。
-- **全云端构建**：通过 GitHub Actions (`windows-latest`) 自动完成格式化检查、Clippy、单元测试与 Release 产物打包。
+- **原版 C++ DLL 插件二进制兼容 (`plugins/*.dll`)**：
+  - 精确实现 MSVC x64 C++ 虚表布局（`ITMPlugin`、`IPluginItem`、`ITrafficMonitor`、`IPluginDrawer`，完整支持 API v1~v8）。
+  - 支持原版文本型与自绘型插件（`DrawItem` / `DrawItemEx`）、任务栏资源占用图、双行独占项、鼠标点击/滚轮交互、托盘悬浮提示、插件命令右键菜单以及原生插件选项对话框（`ShowOptionsDialog`）。
+  - 内置「插件管理」窗口，可查看状态、打开插件自带设置并按插件文件启用/禁用。
+- **全部 13 项内置监控指标**：
+  - 上传速度、下载速度、总网速、今日流量（`GetIfTable2` + IPv4 映射，支持自动选卡/手动选卡/全部连接汇总，`B/s` & `b/s` & 固定 KB/MB 单位切换）。
+  - CPU 利用率与主频、内存利用率/已用/可用容量、GPU 利用率（PDH + NVML）、硬盘活动率（PDH）。
+  - 硬件温度监控（CPU / 显卡 / 硬盘 / 主板温度，后台非阻塞融合 NVML、LibreHardwareMonitor/OpenHardwareMonitor WMI 与 Windows ACPI 热区，支持 `℃`/`℉`）。
+- **桌面悬浮主窗口 & 原版皮肤兼容**：
+  - 完整解析原版 `skin.xml`（多色项、`layout_s`/`layout_l` 坐标对齐、`<plugin_map>`、`background[_l].png/bmp`）以及 `skin.toml`。
+  - 支持置顶、鼠标穿透、锁定位置、透明度、全屏自动隐藏、边缘自动吸附、可配置双击动作与更换皮肤对话框。
+- **Win10 / Win11 任务栏嵌入窗口**：
+  - 自动适配系统深浅色主题、资源占用进度条、Explorer 重启自动重挂、多指标与插件同屏展示。
+- **历史流量统计与超限提醒**：
+  - 按日持久化流量记录，支持日/周/月/季/年 5 种统计视图与一键导出 CSV；支持内存/CPU 温度/今日流量超限气泡提醒。
+- **全云端构建**：
+  - 通过 GitHub Actions (`windows-latest`) 自动完成 Clippy、单元测试、格式检查与静态链接单文件 `.exe` 打包。
 
 ## 使用说明
 
 1. 从 [GitHub Actions](https://github.com/buglyz/traffic-monitor-rs/actions) 或 Releases 下载 `traffic-monitor-rs-windows-x86_64.zip`。
-2. 解压后直接运行 `traffic-monitor.exe`。
-3. 右键点击悬浮窗、任务栏监控区或系统托盘图标，即可切换网卡、更换皮肤、查看网络详情/历史流量或打开选项设置。
-
-## 皮肤目录
-
-皮肤文件位于程序同级 `skins/` 目录，每个皮肤一个子目录，支持 `skin.toml`（也可兼容基础 `skin.xml`），可配置背景色、边框色、各指标字体颜色以及可选背景图（PNG/BMP/JPG）。
+2. 解压后运行 `traffic-monitor.exe`。
+3. 将 64 位（x64）原版 TrafficMonitor 插件 `.dll` 放入同级 `plugins/` 目录，将原版皮肤放入 `skins/` 目录即可直接使用。

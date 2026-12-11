@@ -1,9 +1,11 @@
 #[cfg(windows)]
 mod win_taskbar {
+    use std::cell::RefCell;
+
     use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject, EndPaint, InvalidateRect,
-        PAINTSTRUCT,
+        BeginPaint, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject, EndPaint,
+        InvalidateRect, PAINTSTRUCT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -11,22 +13,35 @@ mod win_taskbar {
         FindWindowW, GetClientRect, GetParent, GetWindowRect, HMENU, HWND_TOP, IDC_ARROW,
         LWA_COLORKEY, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
         SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetParent, SetWindowPos, ShowWindow,
-        WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_PAINT, WM_RBUTTONUP, WNDCLASSEXW, WS_CHILD,
-        WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+        WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP,
+        WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
     };
     use windows::core::PCWSTR;
 
-    use crate::config::AppConfig;
+    use crate::config::{AppConfig, DisplayItem};
     use crate::error::{AppError, AppResult};
-    use crate::monitor::format::{format_percent, format_speed};
+    use crate::monitor::format::format_item_value;
+    use crate::plugin::abi::{
+        MF_TASKBAR_WND, MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
+    };
+    use crate::plugin::drawer::GdiPluginDrawer;
     use crate::skin::parse_hex_colorref;
-    use crate::ui::render::{DoubleBuffer, create_font, draw_text, fill_solid};
-    use crate::ui::{CMD_SHOW_HISTORY, dispatch_command, tray, with_controller};
-    use crate::win32::{is_system_light_theme, is_windows_11, to_wide};
+    use crate::ui::render::{DoubleBuffer, create_font, draw_mini_bar, draw_text, fill_solid};
+    use crate::ui::{execute_double_click_action, tray, with_controller};
+    use crate::win32::{get_window_dpi, is_system_light_theme, is_windows_11, to_wide};
 
     const CLASS_NAME: &str = "TrafficMonitorRSTaskbarWnd";
-    // Transparent color key (magenta) so taskbar widget blends seamlessly on Win10 & Win11.
     const TRANSPARENT_KEY: u32 = 0x00FF_00FF;
+
+    #[derive(Clone)]
+    struct PluginHitRect {
+        item_id: String,
+        rect: RECT,
+    }
+
+    thread_local! {
+        static PLUGIN_HIT_RECTS: RefCell<Vec<PluginHitRect>> = const { RefCell::new(Vec::new()) };
+    }
 
     /// Create the taskbar child window anchored inside `Shell_TrayWnd` next to `TrayNotifyWnd`.
     pub fn create(cfg: &AppConfig) -> AppResult<HWND> {
@@ -63,7 +78,7 @@ mod win_taskbar {
                 WS_CHILD | WS_CLIPSIBLINGS,
                 0,
                 0,
-                160,
+                180,
                 40,
                 taskbar_hwnd,
                 HMENU::default(),
@@ -143,19 +158,37 @@ mod win_taskbar {
             .filter(|h| !h.0.is_null())
     }
 
-    fn compute_desired_width(cfg: &AppConfig) -> i32 {
-        let mut columns = 1; // Upload / Download
+    fn compute_desired_width(hwnd: HWND, cfg: &AppConfig) -> i32 {
+        let mut width = 94; // Net up/down column
         if cfg.taskbar.show_cpu_memory {
-            columns += 1;
+            width += 76;
         }
         if cfg.taskbar.show_gpu_disk {
-            columns += 1;
+            width += 76;
         }
-        if cfg.taskbar.horizontal_arrange {
-            columns * 110
-        } else {
-            92 + (columns - 1) * 76
+        if cfg.taskbar.show_temperatures {
+            width += 76;
         }
+        if cfg.taskbar.show_plugins {
+            let dpi = get_window_dpi(hwnd);
+            let plugin_w: i32 = with_controller(|ctrl| {
+                let mut total = 0;
+                let mut text_pair_count = 0;
+                for item in &ctrl.plugin_manager.items {
+                    if item.is_custom_draw() || item.is_double_line_exclusive() {
+                        let w = item.item_width(std::ptr::null_mut(), dpi).max(60);
+                        total += w + 6;
+                    } else {
+                        text_pair_count += 1;
+                    }
+                }
+                let text_cols = (text_pair_count + 1) / 2;
+                total + text_cols * 86
+            })
+            .unwrap_or(0);
+            width += plugin_w;
+        }
+        width
     }
 
     fn reposition_in_taskbar(hwnd: HWND, cfg: &AppConfig) {
@@ -170,11 +203,10 @@ mod win_taskbar {
 
         let taskbar_w = tray_rect.right - tray_rect.left;
         let taskbar_h = (tray_rect.bottom - tray_rect.top).max(32);
-        let desired_w = compute_desired_width(cfg).min((taskbar_w / 3).max(90));
+        let desired_w = compute_desired_width(hwnd, cfg).min((taskbar_w / 2).max(96));
         let desired_h = (taskbar_h - 4).max(28);
         let top = (taskbar_h - desired_h) / 2;
 
-        // Place immediately to the left of `TrayNotifyWnd` on both Win10 and Win11.
         let mut left = (taskbar_w - desired_w - 180).max(8);
         if let Some(notify_hwnd) = find_tray_notify_hwnd(shell_tray) {
             let mut notify_rect = RECT::default();
@@ -200,6 +232,26 @@ mod win_taskbar {
         }
     }
 
+    fn route_mouse_to_plugin(hwnd: HWND, ev_type: i32, lparam: LPARAM) -> bool {
+        let x = (lparam.0 & 0xFFFF) as i16 as i32;
+        let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+        let hit_id = PLUGIN_HIT_RECTS.with(|cell| {
+            cell.borrow()
+                .iter()
+                .find(|h| x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom)
+                .map(|h| h.item_id.clone())
+        });
+        let Some(item_id) = hit_id else {
+            return false;
+        };
+        with_controller(|ctrl| {
+            ctrl.plugin_manager
+                .find_item_by_id(&item_id)
+                .is_some_and(|item| item.on_mouse_event(ev_type, x, y, hwnd.0, MF_TASKBAR_WND))
+        })
+        .unwrap_or(false)
+    }
+
     unsafe extern "system" fn wnd_proc(
         hwnd: HWND,
         msg: u32,
@@ -212,12 +264,28 @@ mod win_taskbar {
                 paint_taskbar(hwnd);
                 LRESULT(0)
             }
+            WM_LBUTTONDOWN => {
+                let _ = route_mouse_to_plugin(hwnd, MT_LCLICKED, lparam);
+                LRESULT(0)
+            }
             WM_RBUTTONUP => {
-                tray::show_context_menu(hwnd);
+                if !route_mouse_to_plugin(hwnd, MT_RCLICKED, lparam) {
+                    tray::show_context_menu(hwnd);
+                }
                 LRESULT(0)
             }
             WM_LBUTTONDBLCLK => {
-                dispatch_command(CMD_SHOW_HISTORY);
+                if !route_mouse_to_plugin(hwnd, MT_DBCLICKED, lparam)
+                    && let Some(action) = with_controller(|c| c.config.taskbar.double_click_action)
+                {
+                    execute_double_click_action(action);
+                }
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
+                let ev = if delta > 0 { MT_WHEEL_UP } else { MT_WHEEL_DOWN };
+                let _ = route_mouse_to_plugin(hwnd, ev, lparam);
                 LRESULT(0)
             }
             _ => {
@@ -228,11 +296,6 @@ mod win_taskbar {
     }
 
     fn paint_taskbar(hwnd: HWND) {
-        let state = with_controller(|c| (c.config.clone(), c.monitor.latest.clone()));
-        let Some((cfg, snap)) = state else {
-            return;
-        };
-
         let mut ps = PAINTSTRUCT::default();
         // SAFETY: `BeginPaint` is paired with `EndPaint` below.
         let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
@@ -241,149 +304,309 @@ mod win_taskbar {
         let _ = unsafe { GetClientRect(hwnd, &mut rect) };
         let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
+        let dpi = get_window_dpi(hwnd);
 
-        if let Some(buf) = DoubleBuffer::new(hdc, width, height) {
-            let dc = buf.dc();
-            fill_solid(dc, width, height, TRANSPARENT_KEY);
+        let mut hit_rects: Vec<PluginHitRect> = Vec::new();
 
-            let use_light = cfg.taskbar.auto_adapt_theme && is_system_light_theme();
-            let text_hex = if use_light {
-                &cfg.taskbar.light_text_color
-            } else {
-                &cfg.taskbar.dark_text_color
-            };
-            let text_color = parse_hex_colorref(text_hex, if use_light { 0x0011_1111 } else { 0x00F5_F5F5 });
-            let font = create_font(&cfg.taskbar.font_name, cfg.taskbar.font_size, false);
-            let flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE;
+        with_controller(|ctrl| {
+            let cfg = &ctrl.config;
+            let snap = &ctrl.monitor.latest;
 
-            let up_text = format!(
-                "↑ {}",
-                format_speed(
-                    snap.up_speed_bps,
-                    cfg.general.speed_unit,
-                    cfg.general.speed_short_mode
-                )
-            );
-            let down_text = format!(
-                "↓ {}",
-                format_speed(
-                    snap.down_speed_bps,
-                    cfg.general.speed_unit,
-                    cfg.general.speed_short_mode
-                )
-            );
+            if let Some(buf) = DoubleBuffer::new(hdc, width, height) {
+                let dc = buf.dc();
+                fill_solid(dc, width, height, TRANSPARENT_KEY);
 
-            let (row0_net, row1_net) = if cfg.general.swap_up_down {
-                (&down_text, &up_text)
-            } else {
-                (&up_text, &down_text)
-            };
+                let use_light = cfg.taskbar.auto_adapt_theme && is_system_light_theme();
+                let dark_mode = !use_light;
+                let text_hex = if use_light {
+                    &cfg.taskbar.light_text_color
+                } else {
+                    &cfg.taskbar.dark_text_color
+                };
+                let text_color = parse_hex_colorref(
+                    text_hex,
+                    if use_light { 0x0011_1111 } else { 0x00F5_F5F5 },
+                );
+                let bar_track = if use_light { 0x00CC_CCCC } else { 0x0040_4040 };
+                let bar_fill = if use_light { 0x00D7_7800 } else { 0x0079_C0FF };
 
-            let mid_y = height / 2;
-            let mut col_x = 4;
+                ctrl.plugin_manager
+                    .notify_draw_colors(text_color, text_color, true);
 
-            // Column 1: Upload & Download speed
-            let net_col_w = 88;
-            draw_text(
-                dc,
-                font,
-                row0_net,
-                RECT {
-                    left: col_x,
-                    top: 1,
-                    right: (col_x + net_col_w).min(width),
-                    bottom: mid_y,
-                },
-                text_color,
-                flags,
-            );
-            draw_text(
-                dc,
-                font,
-                row1_net,
-                RECT {
-                    left: col_x,
-                    top: mid_y,
-                    right: (col_x + net_col_w).min(width),
-                    bottom: height - 1,
-                },
-                text_color,
-                flags,
-            );
-            col_x += net_col_w + 4;
+                let font = create_font(&cfg.taskbar.font_name, cfg.taskbar.font_size, false);
+                let align_flag = if cfg.taskbar.value_right_align {
+                    DT_RIGHT | DT_VCENTER | DT_SINGLELINE
+                } else {
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE
+                };
 
-            // Column 2: CPU & Memory
-            if cfg.taskbar.show_cpu_memory && col_x < width {
-                let sys_w = 72;
-                let cpu_line = format!("CPU {}", format_percent(snap.system.cpu_percent));
-                let mem_line = format!("MEM {}", format_percent(snap.system.memory_percent));
+                let up_text = format!(
+                    "{} {}",
+                    cfg.label_for(DisplayItem::Upload),
+                    format_item_value(DisplayItem::Upload, snap, cfg)
+                );
+                let down_text = format!(
+                    "{} {}",
+                    cfg.label_for(DisplayItem::Download),
+                    format_item_value(DisplayItem::Download, snap, cfg)
+                );
+                let (row0_net, row1_net) = if cfg.general.swap_up_down {
+                    (&down_text, &up_text)
+                } else {
+                    (&up_text, &down_text)
+                };
+
+                let mid_y = height / 2;
+                let mut col_x = 4;
+
+                // Column 1: Network speeds
+                let net_col_w = 88;
                 draw_text(
                     dc,
                     font,
-                    &cpu_line,
+                    row0_net,
                     RECT {
                         left: col_x,
                         top: 1,
-                        right: (col_x + sys_w).min(width),
+                        right: (col_x + net_col_w).min(width),
                         bottom: mid_y,
                     },
                     text_color,
-                    flags,
+                    align_flag,
                 );
                 draw_text(
                     dc,
                     font,
-                    &mem_line,
+                    row1_net,
                     RECT {
                         left: col_x,
                         top: mid_y,
-                        right: (col_x + sys_w).min(width),
+                        right: (col_x + net_col_w).min(width),
                         bottom: height - 1,
                     },
                     text_color,
-                    flags,
+                    align_flag,
                 );
-                col_x += sys_w + 4;
-            }
+                col_x += net_col_w + 4;
 
-            // Column 3: GPU & Disk
-            if cfg.taskbar.show_gpu_disk && col_x < width {
-                let hw_w = 72;
-                let gpu_line = format!("GPU {}", format_percent(snap.hardware.gpu_percent));
-                let disk_line = format!("DSK {}", format_percent(snap.hardware.disk_percent));
-                draw_text(
-                    dc,
-                    font,
-                    &gpu_line,
-                    RECT {
-                        left: col_x,
-                        top: 1,
-                        right: (col_x + hw_w).min(width),
-                        bottom: mid_y,
-                    },
-                    text_color,
-                    flags,
-                );
-                draw_text(
-                    dc,
-                    font,
-                    &disk_line,
-                    RECT {
-                        left: col_x,
-                        top: mid_y,
-                        right: (col_x + hw_w).min(width),
-                        bottom: height - 1,
-                    },
-                    text_color,
-                    flags,
-                );
-            }
+                // Column 2: CPU & Memory
+                if cfg.taskbar.show_cpu_memory && col_x < width {
+                    let sys_w = 72;
+                    let cpu_line = format!("CPU {}", format_item_value(DisplayItem::Cpu, snap, cfg));
+                    let mem_line =
+                        format!("MEM {}", format_item_value(DisplayItem::Memory, snap, cfg));
+                    if cfg.taskbar.show_resource_graph {
+                        draw_mini_bar(
+                            dc,
+                            col_x,
+                            mid_y - 2,
+                            sys_w - 4,
+                            2,
+                            snap.system.cpu_percent,
+                            bar_track,
+                            bar_fill,
+                        );
+                        draw_mini_bar(
+                            dc,
+                            col_x,
+                            height - 2,
+                            sys_w - 4,
+                            2,
+                            snap.system.memory_percent,
+                            bar_track,
+                            bar_fill,
+                        );
+                    }
+                    draw_text(
+                        dc,
+                        font,
+                        &cpu_line,
+                        RECT {
+                            left: col_x,
+                            top: 1,
+                            right: (col_x + sys_w).min(width),
+                            bottom: mid_y,
+                        },
+                        text_color,
+                        align_flag,
+                    );
+                    draw_text(
+                        dc,
+                        font,
+                        &mem_line,
+                        RECT {
+                            left: col_x,
+                            top: mid_y,
+                            right: (col_x + sys_w).min(width),
+                            bottom: height - 1,
+                        },
+                        text_color,
+                        align_flag,
+                    );
+                    col_x += sys_w + 4;
+                }
 
-            // SAFETY: Clean up GDI font created for this paint pass.
-            unsafe {
-                let _ = DeleteObject(font);
+                // Column 3: GPU & Disk
+                if cfg.taskbar.show_gpu_disk && col_x < width {
+                    let hw_w = 72;
+                    let gpu_line =
+                        format!("GPU {}", format_item_value(DisplayItem::GpuUsage, snap, cfg));
+                    let disk_line =
+                        format!("DSK {}", format_item_value(DisplayItem::HddUsage, snap, cfg));
+                    draw_text(
+                        dc,
+                        font,
+                        &gpu_line,
+                        RECT {
+                            left: col_x,
+                            top: 1,
+                            right: (col_x + hw_w).min(width),
+                            bottom: mid_y,
+                        },
+                        text_color,
+                        align_flag,
+                    );
+                    draw_text(
+                        dc,
+                        font,
+                        &disk_line,
+                        RECT {
+                            left: col_x,
+                            top: mid_y,
+                            right: (col_x + hw_w).min(width),
+                            bottom: height - 1,
+                        },
+                        text_color,
+                        align_flag,
+                    );
+                    col_x += hw_w + 4;
+                }
+
+                // Column 4: CPU & GPU Temperatures
+                if cfg.taskbar.show_temperatures && col_x < width {
+                    let temp_w = 72;
+                    let ct = format!("C {}", format_item_value(DisplayItem::CpuTemp, snap, cfg));
+                    let gt = format!("G {}", format_item_value(DisplayItem::GpuTemp, snap, cfg));
+                    draw_text(
+                        dc,
+                        font,
+                        &ct,
+                        RECT {
+                            left: col_x,
+                            top: 1,
+                            right: (col_x + temp_w).min(width),
+                            bottom: mid_y,
+                        },
+                        text_color,
+                        align_flag,
+                    );
+                    draw_text(
+                        dc,
+                        font,
+                        &gt,
+                        RECT {
+                            left: col_x,
+                            top: mid_y,
+                            right: (col_x + temp_w).min(width),
+                            bottom: height - 1,
+                        },
+                        text_color,
+                        align_flag,
+                    );
+                    col_x += temp_w + 4;
+                }
+
+                // Plugin items (supports both standard text items and v1-v8 custom-draw plugins)
+                if cfg.taskbar.show_plugins && col_x < width {
+                    let mut text_row = 0usize;
+                    let text_col_w = 82;
+
+                    for p_item in &ctrl.plugin_manager.items {
+                        if col_x >= width {
+                            break;
+                        }
+                        if p_item.is_custom_draw() || p_item.is_double_line_exclusive() {
+                            if text_row == 1 {
+                                col_x += text_col_w + 4;
+                                text_row = 0;
+                            }
+                            let pw = p_item.item_width(dc.0, dpi).max(60).min(width - col_x);
+                            let item_rect = RECT {
+                                left: col_x,
+                                top: 1,
+                                right: col_x + pw,
+                                bottom: height - 1,
+                            };
+                            if p_item.is_custom_draw() {
+                                let mut drawer = GdiPluginDrawer::new(dc, font);
+                                p_item.draw_custom(
+                                    dc.0,
+                                    Some(drawer.as_raw_ptr()),
+                                    item_rect.left,
+                                    item_rect.top,
+                                    pw,
+                                    height - 2,
+                                    dark_mode,
+                                );
+                            } else {
+                                let line =
+                                    format!("{} {}", p_item.label_text(), p_item.value_text());
+                                draw_text(dc, font, &line, item_rect, text_color, align_flag);
+                            }
+                            hit_rects.push(PluginHitRect {
+                                item_id: p_item.item_id.clone(),
+                                rect: item_rect,
+                            });
+                            col_x += pw + 6;
+                        } else {
+                            let top = if text_row == 0 { 1 } else { mid_y };
+                            let bottom = if text_row == 0 { mid_y } else { height - 1 };
+                            let item_rect = RECT {
+                                left: col_x,
+                                top,
+                                right: (col_x + text_col_w).min(width),
+                                bottom,
+                            };
+                            if cfg.taskbar.show_resource_graph
+                                && let Some(ratio) = p_item.resource_usage_graph_value()
+                            {
+                                draw_mini_bar(
+                                    dc,
+                                    col_x,
+                                    bottom - 2,
+                                    text_col_w - 4,
+                                    2,
+                                    ratio * 100.0,
+                                    bar_track,
+                                    bar_fill,
+                                );
+                            }
+                            let line = format!("{} {}", p_item.label_text(), p_item.value_text());
+                            draw_text(dc, font, &line, item_rect, text_color, align_flag);
+                            hit_rects.push(PluginHitRect {
+                                item_id: p_item.item_id.clone(),
+                                rect: item_rect,
+                            });
+                            if text_row == 0 {
+                                text_row = 1;
+                            } else {
+                                text_row = 0;
+                                col_x += text_col_w + 4;
+                            }
+                        }
+                    }
+                }
+
+                // SAFETY: Clean up GDI font created for this paint pass.
+                unsafe {
+                    let _ = DeleteObject(font);
+                }
             }
-        }
+        });
+
+        PLUGIN_HIT_RECTS.with(|cell| {
+            *cell.borrow_mut() = hit_rects;
+        });
 
         // SAFETY: Pairs with `BeginPaint` above.
         unsafe {

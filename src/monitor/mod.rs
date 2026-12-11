@@ -3,6 +3,7 @@ pub mod history;
 pub mod network;
 pub mod pdh;
 pub mod system;
+pub mod temperature;
 
 use std::path::Path;
 
@@ -12,6 +13,7 @@ use self::history::{TrafficHistory, TrafficSummary};
 use self::network::{AdapterInfo, NetworkMonitor};
 use self::pdh::{HardwareMetrics, PdhMonitor};
 use self::system::{SystemUsage, SystemUsageMonitor};
+use self::temperature::{TemperatureMonitor, TemperatureSnapshot};
 
 /// Complete telemetry snapshot produced on every refresh tick.
 #[derive(Debug, Clone, Default)]
@@ -21,25 +23,39 @@ pub struct MonitorSnapshot {
     pub down_speed_bps: f64,
     pub system: SystemUsage,
     pub hardware: HardwareMetrics,
+    pub temperatures: TemperatureSnapshot,
     pub adapters: Vec<AdapterInfo>,
     pub traffic_summary: TrafficSummary,
 }
 
-/// Aggregated monitor driving network, CPU/RAM, PDH hardware counters, and daily traffic history.
+impl MonitorSnapshot {
+    /// Prefer NVML GPU utilization when PDH 3D counter reports zero.
+    pub fn gpu_percent(&self) -> f32 {
+        if self.hardware.gpu_percent > 0.0 {
+            self.hardware.gpu_percent
+        } else {
+            self.temperatures.nvml_gpu_util.unwrap_or(0.0)
+        }
+    }
+}
+
+/// Aggregated monitor driving network, CPU/RAM, PDH hardware counters, temperatures, and history.
 pub struct SystemMonitor {
     network: NetworkMonitor,
     system: SystemUsageMonitor,
     pdh: PdhMonitor,
+    temperatures: TemperatureMonitor,
     pub history: TrafficHistory,
     pub latest: MonitorSnapshot,
 }
 
 impl SystemMonitor {
-    pub fn new(history_path: &Path) -> Self {
+    pub fn new(history_path: &Path, enable_temperature: bool) -> Self {
         Self {
             network: NetworkMonitor::new(),
             system: SystemUsageMonitor::new(),
             pdh: PdhMonitor::new(),
+            temperatures: TemperatureMonitor::start(enable_temperature),
             history: TrafficHistory::load_from(history_path),
             latest: MonitorSnapshot::default(),
         }
@@ -49,6 +65,11 @@ impl SystemMonitor {
         let net = self.network.sample(&config.general.adapter);
         let sys = self.system.sample();
         let hw = self.pdh.sample();
+        let temps = if config.general.enable_hardware_temperature {
+            self.temperatures.snapshot()
+        } else {
+            TemperatureSnapshot::default()
+        };
 
         if config.general.record_history {
             self.history
@@ -64,6 +85,7 @@ impl SystemMonitor {
             down_speed_bps: net.down_speed_bps,
             system: sys,
             hardware: hw,
+            temperatures: temps,
             adapters: net.adapters,
             traffic_summary: self.history.summary(),
         };
