@@ -42,19 +42,16 @@ pub fn set_auto_start(enabled: bool) -> AppResult<()> {
         let data_wide = to_wide_null(&quoted);
         let byte_len = data_wide.len() * std::mem::size_of::<u16>();
         // SAFETY: `data_wide` is a valid NUL-terminated UTF-16 buffer for `REG_SZ`.
-        let bytes = unsafe { std::slice::from_raw_parts(data_wide.as_ptr().cast::<u8>(), byte_len) };
+        let bytes =
+            unsafe { std::slice::from_raw_parts(data_wide.as_ptr().cast::<u8>(), byte_len) };
         // SAFETY: `hkey` is a valid opened key handle with `KEY_SET_VALUE`.
-        let status = unsafe {
-            RegSetValueExW(
-                hkey,
-                PCWSTR(value_wide.as_ptr()),
-                0,
-                REG_SZ,
-                Some(bytes),
-            )
-        };
+        let status =
+            unsafe { RegSetValueExW(hkey, PCWSTR(value_wide.as_ptr()), 0, REG_SZ, Some(bytes)) };
         if status.is_err() {
-            Err(AppError::Win32(format!("RegSetValueExW failed: {:?}", status)))
+            Err(AppError::Win32(format!(
+                "RegSetValueExW failed: {:?}",
+                status
+            )))
         } else {
             Ok(())
         }
@@ -103,16 +100,8 @@ pub fn is_auto_start_enabled() -> bool {
     }
 
     // SAFETY: Passing None for data pointers queries existence without writing buffers.
-    let query_status = unsafe {
-        RegQueryValueExW(
-            hkey,
-            PCWSTR(value_wide.as_ptr()),
-            None,
-            None,
-            None,
-            None,
-        )
-    };
+    let query_status =
+        unsafe { RegQueryValueExW(hkey, PCWSTR(value_wide.as_ptr()), None, None, None, None) };
     // SAFETY: Close valid registry handle.
     let _ = unsafe { RegCloseKey(hkey) };
     query_status.is_ok()
