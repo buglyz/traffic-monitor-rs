@@ -4,13 +4,14 @@ mod win_settings_dialog {
 
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, HBRUSH};
-    use windows::Win32::UI::Controls::{BM_GETCHECK, BM_SETCHECK, BST_CHECKED, BST_UNCHECKED};
+    use windows::Win32::UI::Controls::{BST_CHECKED, BST_UNCHECKED};
     use windows::Win32::UI::WindowsAndMessaging::{
-        BS_AUTOCHECKBOX, BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
-        DefWindowProcW, DestroyWindow, ES_NUMBER, GetDlgItem, GetWindowTextW, HMENU, IDC_ARROW,
-        LoadCursorW, RegisterClassExW, SW_SHOW, SendMessageW, SetForegroundWindow, ShowWindow,
-        WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WNDCLASSEXW, WS_BORDER,
-        WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
+        BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW,
+        CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, ES_NUMBER, GetDlgItem,
+        GetWindowTextW, HMENU, IDC_ARROW, LoadCursorW, RegisterClassExW, SW_SHOW, SendMessageW,
+        SetForegroundWindow, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+        WM_DESTROY, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPED,
+        WS_SYSMENU, WS_VISIBLE,
     };
     use windows::core::PCWSTR;
 

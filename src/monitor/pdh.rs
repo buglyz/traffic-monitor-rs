@@ -9,30 +9,30 @@ pub struct HardwareMetrics {
 #[cfg(windows)]
 mod inner {
     use windows::Win32::System::Performance::{
-        PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
-        PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
-        PdhGetFormattedCounterArrayW, PdhGetFormattedCounterValue, PdhOpenQueryW,
+        PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_MORE_DATA,
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
+        PdhGetFormattedCounterValue, PdhOpenQueryW,
     };
     use windows::core::PCWSTR;
 
     use super::HardwareMetrics;
 
     pub struct PdhMonitor {
-        query: PDH_HQUERY,
-        cpu_freq: Option<PDH_HCOUNTER>,
-        cpu_perf_pct: Option<PDH_HCOUNTER>,
-        disk_time: Option<PDH_HCOUNTER>,
-        gpu_3d: Option<PDH_HCOUNTER>,
+        query: isize,
+        cpu_freq: Option<isize>,
+        cpu_perf_pct: Option<isize>,
+        disk_time: Option<isize>,
+        gpu_3d: Option<isize>,
     }
 
     impl PdhMonitor {
         pub fn new() -> Self {
-            let mut query = PDH_HQUERY::default();
+            let mut query: isize = 0;
             // SAFETY: Passing null datasource opens a real-time PDH query handle.
             let status = unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut query) };
-            if status != 0 {
+            if status != 0 || query == 0 {
                 return Self {
-                    query: PDH_HQUERY::default(),
+                    query: 0,
                     cpu_freq: None,
                     cpu_perf_pct: None,
                     disk_time: None,
@@ -62,11 +62,11 @@ mod inner {
         }
 
         pub fn sample(&mut self) -> HardwareMetrics {
-            if self.query.0.is_null() {
+            if self.query == 0 {
                 return HardwareMetrics::default();
             }
 
-            // SAFETY: `self.query` is a valid non-null PDH query handle.
+            // SAFETY: `self.query` is a valid non-zero PDH query handle.
             if unsafe { PdhCollectQueryData(self.query) } != 0 {
                 return HardwareMetrics::default();
             }
@@ -101,25 +101,26 @@ mod inner {
 
     impl Drop for PdhMonitor {
         fn drop(&mut self) {
-            if !self.query.0.is_null() {
+            if self.query != 0 {
                 // SAFETY: `self.query` is owned exclusively by this struct and closed once.
                 let _ = unsafe { PdhCloseQuery(self.query) };
             }
         }
     }
 
-    fn add_counter(query: PDH_HQUERY, path: &str) -> Option<PDH_HCOUNTER> {
+    fn add_counter(query: isize, path: &str) -> Option<isize> {
         let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut handle = PDH_HCOUNTER::default();
+        let mut handle: isize = 0;
         // SAFETY: `query` is valid and `wide` is NUL-terminated.
         let status = unsafe { PdhAddEnglishCounterW(query, PCWSTR(wide.as_ptr()), 0, &mut handle) };
-        (status == 0).then_some(handle)
+        (status == 0 && handle != 0).then_some(handle)
     }
 
-    fn read_scalar_f64(counter: PDH_HCOUNTER) -> Option<f64> {
+    fn read_scalar_f64(counter: isize) -> Option<f64> {
         let mut value = PDH_FMT_COUNTERVALUE::default();
         // SAFETY: `counter` belongs to the active PDH query and `value` is stack-allocated.
-        let status = unsafe { PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, None, &mut value) };
+        let status =
+            unsafe { PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, None, &mut value) };
         if status != 0 {
             return None;
         }
@@ -128,7 +129,7 @@ mod inner {
         val.is_finite().then_some(val)
     }
 
-    fn read_wildcard_sum(counter: PDH_HCOUNTER) -> f64 {
+    fn read_wildcard_sum(counter: isize) -> f64 {
         let mut buffer_size: u32 = 0;
         let mut item_count: u32 = 0;
         // SAFETY: Querying required buffer size with null output buffer.
