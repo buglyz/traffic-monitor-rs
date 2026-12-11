@@ -1,0 +1,73 @@
+pub mod info_dialogs;
+pub mod settings_dialog;
+
+#[cfg(windows)]
+pub use info_dialogs::{show_history_dialog, show_network_info_dialog};
+#[cfg(windows)]
+pub use settings_dialog::show_settings_dialog;
+
+#[cfg(windows)]
+pub(crate) mod helpers {
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+    use windows::Win32::Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject, HGDIOBJ};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, HMENU, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT,
+    };
+    use windows::core::PCWSTR;
+
+    use crate::win32::to_wide;
+
+    pub fn current_hinstance() -> HINSTANCE {
+        // SAFETY: Queries current module handle.
+        unsafe { GetModuleHandleW(PCWSTR::null()) }
+            .map(|m| HINSTANCE(m.0))
+            .unwrap_or_default()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn create_child_control(
+        parent: HWND,
+        class_name: &str,
+        text: &str,
+        style: WINDOW_STYLE,
+        ex_style: WINDOW_EX_STYLE,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        control_id: usize,
+    ) -> HWND {
+        let cls = to_wide(class_name);
+        let txt = to_wide(text);
+        let hinstance = current_hinstance();
+
+        // SAFETY: Creates a standard Win32 child control and applies default system UI font.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                ex_style,
+                PCWSTR(cls.as_ptr()),
+                PCWSTR(txt.as_ptr()),
+                style,
+                x,
+                y,
+                w,
+                h,
+                parent,
+                HMENU(control_id as *mut std::ffi::c_void),
+                hinstance,
+                None,
+            )
+        }
+        .unwrap_or_default();
+
+        if !hwnd.0.is_null() {
+            // SAFETY: Applies stock GUI font to child control.
+            unsafe {
+                let font: HGDIOBJ = GetStockObject(DEFAULT_GUI_FONT);
+                let _ = SendMessageW(hwnd, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
+            }
+        }
+        hwnd
+    }
+}

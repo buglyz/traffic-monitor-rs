@@ -1,0 +1,17 @@
+name = "素雅浅白 (Light)"
+author = "traffic-monitor-rs"
+width = 230
+height = 46
+extended_height = 84
+font_name = "Segoe UI"
+font_size = 13
+background_color = "#F8FAFC"
+border_color = "#CBD5E1"
+text_color = "#1E293B"
+up_color = "#15803D"
+down_color = "#0369A1"
+cpu_color = "#C2410C"
+memory_color = "#6D28D9"
+gpu_color = "#B91C1C"
+disk_color = "#0F766E"
+corner_radius = 8
