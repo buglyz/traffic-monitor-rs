@@ -80,22 +80,6 @@ mod gdi {
         }
     }
 
-    /// Fill an entire rectangle with a solid COLORREF.
-    pub fn fill_solid(hdc: HDC, width: i32, height: i32, color: u32) {
-        let rect = RECT {
-            left: 0,
-            top: 0,
-            right: width,
-            bottom: height,
-        };
-        // SAFETY: `hdc` is a valid device context and `brush` is deleted after FillRect.
-        unsafe {
-            let brush = CreateSolidBrush(COLORREF(color));
-            FillRect(hdc, &rect, brush);
-            let _ = DeleteObject(brush);
-        }
-    }
-
     /// Draw a rounded rectangle panel with fill and 1px border.
     pub fn draw_rounded_panel(
         hdc: HDC,
