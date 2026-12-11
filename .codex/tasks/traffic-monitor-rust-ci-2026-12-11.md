@@ -10,6 +10,7 @@
 
 - [x] 检查上次 Actions 运行 `48802402002`：Clippy 与单元测试步骤已通过，格式检查失败，Release 构建未运行。
 - [x] 按云端 rustfmt 差异修正 `src/config/autostart.rs`。
-- [ ] 根据运行 `48803905938` 继续修正其余 rustfmt 差异；已发现 `format.rs` 与 `history.rs` 排版不符，CI 日志之前截断了 `pdh.rs` 后续差异。
+- [x] 运行 `48804771269` 的完整日志确认格式差异分布在 PDH、温度、插件与 UI 模块；本机没有 Rust 工具链。
+- [ ] 用一次性 Windows Actions 执行 rustfmt 并导出补丁，应用后移除临时工作流。
 - [ ] 推送修正并确认 Windows CI 全部通过。
 - [ ] 确认 Actions 上传 Windows 可执行文件与便携包。
