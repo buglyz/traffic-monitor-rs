@@ -273,16 +273,23 @@ impl Default for FloatingConfig {
 pub struct TaskbarConfig {
     pub enabled: bool,
     pub auto_adapt_theme: bool,
+    pub colorful_items: bool,
     pub horizontal_arrange: bool,
     pub value_right_align: bool,
+    pub position_on_left: bool,
     pub show_resource_graph: bool,
+    pub show_net_speed: bool,
     pub show_cpu_memory: bool,
     pub show_gpu_disk: bool,
     pub show_temperatures: bool,
+    pub show_extra_temps: bool,
+    pub show_freq_traffic: bool,
     pub show_plugins: bool,
     pub double_click_action: DoubleClickAction,
     pub font_name: String,
     pub font_size: i32,
+    pub opacity: u8,
+    pub win11_right_margin_px: i32,
     pub dark_text_color: String,
     pub light_text_color: String,
     pub items: Vec<TaskbarEntry>,
@@ -293,16 +300,23 @@ impl Default for TaskbarConfig {
         Self {
             enabled: true,
             auto_adapt_theme: true,
+            colorful_items: true,
             horizontal_arrange: false,
             value_right_align: false,
+            position_on_left: false,
             show_resource_graph: true,
+            show_net_speed: true,
             show_cpu_memory: true,
-            show_gpu_disk: false,
-            show_temperatures: false,
+            show_gpu_disk: true,
+            show_temperatures: true,
+            show_extra_temps: false,
+            show_freq_traffic: false,
             show_plugins: true,
             double_click_action: DoubleClickAction::HistoryTraffic,
             font_name: "Segoe UI".to_owned(),
             font_size: 12,
+            opacity: 238,
+            win11_right_margin_px: 196,
             dark_text_color: "#F3F4F6".to_owned(),
             light_text_color: "#111827".to_owned(),
             items: vec![
@@ -318,8 +332,57 @@ impl Default for TaskbarConfig {
                 TaskbarEntry::Builtin {
                     item: DisplayItem::Memory,
                 },
+                TaskbarEntry::Builtin {
+                    item: DisplayItem::GpuUsage,
+                },
+                TaskbarEntry::Builtin {
+                    item: DisplayItem::HddUsage,
+                },
+                TaskbarEntry::Builtin {
+                    item: DisplayItem::CpuTemp,
+                },
+                TaskbarEntry::Builtin {
+                    item: DisplayItem::GpuTemp,
+                },
             ],
         }
+    }
+}
+
+impl TaskbarConfig {
+    /// Resolve the ordered list of built-in metrics currently enabled on the taskbar.
+    pub fn active_builtin_items(&self, swap_up_down: bool) -> Vec<DisplayItem> {
+        let mut out = Vec::with_capacity(12);
+        if self.show_net_speed {
+            if swap_up_down {
+                out.push(DisplayItem::Download);
+                out.push(DisplayItem::Upload);
+            } else {
+                out.push(DisplayItem::Upload);
+                out.push(DisplayItem::Download);
+            }
+        }
+        if self.show_cpu_memory {
+            out.push(DisplayItem::Cpu);
+            out.push(DisplayItem::Memory);
+        }
+        if self.show_gpu_disk {
+            out.push(DisplayItem::GpuUsage);
+            out.push(DisplayItem::HddUsage);
+        }
+        if self.show_temperatures {
+            out.push(DisplayItem::CpuTemp);
+            out.push(DisplayItem::GpuTemp);
+        }
+        if self.show_extra_temps {
+            out.push(DisplayItem::HddTemp);
+            out.push(DisplayItem::MainBoardTemp);
+        }
+        if self.show_freq_traffic {
+            out.push(DisplayItem::CpuFreq);
+            out.push(DisplayItem::TodayTraffic);
+        }
+        out
     }
 }
 
@@ -395,6 +458,8 @@ impl AppConfig {
         self.general.refresh_interval_ms = self.general.refresh_interval_ms.clamp(250, 5000);
         self.floating.opacity = self.floating.opacity.clamp(40, 255);
         self.taskbar.font_size = self.taskbar.font_size.clamp(9, 24);
+        self.taskbar.opacity = self.taskbar.opacity.clamp(80, 255);
+        self.taskbar.win11_right_margin_px = self.taskbar.win11_right_margin_px.clamp(80, 480);
         self.general.notifications.memory_tip_percent =
             self.general.notifications.memory_tip_percent.clamp(50, 99);
         self.general.notifications.cpu_temp_tip_celsius = self
@@ -429,5 +494,20 @@ mod tests {
         assert_eq!(parsed.floating.skin_name, "default");
         assert_eq!(parsed.general.speed_unit, SpeedUnit::BytesPerSec);
         assert!(parsed.taskbar.show_plugins);
+
+        let items = parsed.taskbar.active_builtin_items(false);
+        assert_eq!(
+            items,
+            vec![
+                DisplayItem::Upload,
+                DisplayItem::Download,
+                DisplayItem::Cpu,
+                DisplayItem::Memory,
+                DisplayItem::GpuUsage,
+                DisplayItem::HddUsage,
+                DisplayItem::CpuTemp,
+                DisplayItem::GpuTemp,
+            ]
+        );
     }
 }

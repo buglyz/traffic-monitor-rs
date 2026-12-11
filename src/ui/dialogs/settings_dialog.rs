@@ -42,11 +42,14 @@ mod win_settings_dialog {
 
     const ID_CHK_TB_ENABLED: usize = 4020;
     const ID_CHK_TB_AUTO_THEME: usize = 4021;
-    const ID_CHK_TB_CPU_MEM: usize = 4022;
-    const ID_CHK_TB_GPU_DISK: usize = 4023;
-    const ID_CHK_TB_TEMP: usize = 4024;
-    const ID_CHK_TB_PLUGINS: usize = 4025;
-    const ID_CHK_TB_GRAPH: usize = 4026;
+    const ID_CHK_TB_NET: usize = 4022;
+    const ID_CHK_TB_CPU_MEM: usize = 4023;
+    const ID_CHK_TB_GPU_DISK: usize = 4024;
+    const ID_CHK_TB_TEMP: usize = 4025;
+    const ID_CHK_TB_EXTRA_TEMP: usize = 4026;
+    const ID_CHK_TB_PLUGINS: usize = 4027;
+    const ID_CHK_TB_GRAPH: usize = 4028;
+    const ID_CHK_TB_LEFT: usize = 4029;
 
     const ID_CHK_ALERT_MEM: usize = 4030;
     const ID_CHK_ALERT_CPU_TEMP: usize = 4031;
@@ -103,7 +106,7 @@ mod win_settings_dialog {
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 460,
-                560,
+                610,
                 HWND::default(),
                 HMENU::default(),
                 hinstance,
@@ -369,8 +372,18 @@ mod win_settings_dialog {
             );
             add_checkbox(
                 hwnd,
-                "显示 CPU / 内存",
+                "显示网速 (上传/下载)",
                 20,
+                316,
+                185,
+                ID_CHK_TB_NET,
+                cfg.taskbar.show_net_speed,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "显示 CPU / 内存占用",
+                225,
                 316,
                 185,
                 ID_CHK_TB_CPU_MEM,
@@ -379,9 +392,9 @@ mod win_settings_dialog {
             );
             add_checkbox(
                 hwnd,
-                "显示 GPU / 硬盘",
-                225,
-                316,
+                "显示 GPU / 硬盘占用",
+                20,
+                340,
                 185,
                 ID_CHK_TB_GPU_DISK,
                 cfg.taskbar.show_gpu_disk,
@@ -390,7 +403,7 @@ mod win_settings_dialog {
             add_checkbox(
                 hwnd,
                 "显示 CPU / GPU 温度",
-                20,
+                225,
                 340,
                 185,
                 ID_CHK_TB_TEMP,
@@ -399,9 +412,19 @@ mod win_settings_dialog {
             );
             add_checkbox(
                 hwnd,
+                "显示硬盘 / 主板温度",
+                20,
+                364,
+                185,
+                ID_CHK_TB_EXTRA_TEMP,
+                cfg.taskbar.show_extra_temps,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
                 "显示已加载插件项目",
                 225,
-                340,
+                364,
                 185,
                 ID_CHK_TB_PLUGINS,
                 cfg.taskbar.show_plugins,
@@ -411,10 +434,20 @@ mod win_settings_dialog {
                 hwnd,
                 "显示资源占用进度条",
                 20,
-                364,
+                388,
                 185,
                 ID_CHK_TB_GRAPH,
                 cfg.taskbar.show_resource_graph,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "靠任务栏左侧显示",
+                225,
+                388,
+                185,
+                ID_CHK_TB_LEFT,
+                cfg.taskbar.position_on_left,
                 chk,
             );
 
@@ -426,7 +459,7 @@ mod win_settings_dialog {
                 lbl,
                 WINDOW_EX_STYLE(0),
                 16,
-                398,
+                424,
                 220,
                 18,
                 0,
@@ -435,7 +468,7 @@ mod win_settings_dialog {
                 hwnd,
                 "内存 >= 85% 气泡提醒",
                 20,
-                420,
+                446,
                 185,
                 ID_CHK_ALERT_MEM,
                 cfg.general.notifications.memory_tip_enable,
@@ -445,7 +478,7 @@ mod win_settings_dialog {
                 hwnd,
                 "CPU >= 85℃ 气泡提醒",
                 225,
-                420,
+                446,
                 185,
                 ID_CHK_ALERT_CPU_TEMP,
                 cfg.general.notifications.cpu_temp_tip_enable,
@@ -455,7 +488,7 @@ mod win_settings_dialog {
                 hwnd,
                 "今日流量 >= 1GB 提醒",
                 20,
-                444,
+                470,
                 185,
                 ID_CHK_ALERT_TRAFFIC,
                 cfg.general.notifications.traffic_tip_enable,
@@ -471,7 +504,7 @@ mod win_settings_dialog {
                 btn_style,
                 WINDOW_EX_STYLE(0),
                 232,
-                478,
+                520,
                 96,
                 30,
                 ID_BTN_SAVE,
@@ -483,7 +516,7 @@ mod win_settings_dialog {
                 btn_style,
                 WINDOW_EX_STYLE(0),
                 340,
-                478,
+                520,
                 84,
                 30,
                 ID_BTN_CANCEL,
@@ -603,11 +636,14 @@ mod win_settings_dialog {
 
             ctrl.config.taskbar.enabled = is_checked(hwnd, ID_CHK_TB_ENABLED);
             ctrl.config.taskbar.auto_adapt_theme = is_checked(hwnd, ID_CHK_TB_AUTO_THEME);
+            ctrl.config.taskbar.show_net_speed = is_checked(hwnd, ID_CHK_TB_NET);
             ctrl.config.taskbar.show_cpu_memory = is_checked(hwnd, ID_CHK_TB_CPU_MEM);
             ctrl.config.taskbar.show_gpu_disk = is_checked(hwnd, ID_CHK_TB_GPU_DISK);
             ctrl.config.taskbar.show_temperatures = is_checked(hwnd, ID_CHK_TB_TEMP);
+            ctrl.config.taskbar.show_extra_temps = is_checked(hwnd, ID_CHK_TB_EXTRA_TEMP);
             ctrl.config.taskbar.show_plugins = is_checked(hwnd, ID_CHK_TB_PLUGINS);
             ctrl.config.taskbar.show_resource_graph = is_checked(hwnd, ID_CHK_TB_GRAPH);
+            ctrl.config.taskbar.position_on_left = is_checked(hwnd, ID_CHK_TB_LEFT);
 
             ctrl.config.general.notifications.memory_tip_enable =
                 is_checked(hwnd, ID_CHK_ALERT_MEM);

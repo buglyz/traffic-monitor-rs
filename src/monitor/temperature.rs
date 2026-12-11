@@ -74,6 +74,9 @@ fn poll_loop(latest: Arc<Mutex<TemperatureSnapshot>>, stop: Arc<AtomicBool>) {
         if let Some(com) = wmi_com {
             query_lhm_or_ohm(com, &mut snap);
             if snap.cpu_c.is_none() && snap.mainboard_c.is_none() {
+                query_cimv2_thermal_zone(com, &mut snap);
+            }
+            if snap.cpu_c.is_none() && snap.mainboard_c.is_none() {
                 query_acpi_thermal(com, &mut snap);
             }
         }
@@ -108,6 +111,14 @@ struct WmiHardwareSensor {
 #[serde(rename_all = "PascalCase")]
 struct AcpiThermalZone {
     current_temperature: Option<u32>,
+}
+
+#[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Cimv2ThermalZone {
+    temperature: Option<u32>,
+    high_precision_temperature: Option<u32>,
 }
 
 #[cfg(windows)]
@@ -159,6 +170,38 @@ fn query_lhm_or_ohm(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot) {
             }
         }
         return;
+    }
+}
+
+#[cfg(windows)]
+fn query_cimv2_thermal_zone(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot) {
+    let Ok(conn) = wmi::WMIConnection::new(com) else {
+        return;
+    };
+    let Ok(zones): Result<Vec<Cimv2ThermalZone>, _> = conn.raw_query(
+        "SELECT Temperature, HighPrecisionTemperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation",
+    ) else {
+        return;
+    };
+    for zone in zones {
+        let celsius = if let Some(hp) = zone.high_precision_temperature
+            && hp > 2731
+        {
+            (hp as f32 / 10.0) - 273.15
+        } else if let Some(k) = zone.temperature
+            && k > 273
+        {
+            k as f32 - 273.15
+        } else {
+            continue;
+        };
+        if (5.0..=130.0).contains(&celsius) {
+            if snap.cpu_c.is_none() {
+                snap.cpu_c = Some(celsius);
+            } else if snap.mainboard_c.is_none() {
+                snap.mainboard_c = Some(celsius);
+            }
+        }
     }
 }
 

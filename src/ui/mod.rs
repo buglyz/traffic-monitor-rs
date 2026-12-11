@@ -43,6 +43,16 @@ mod controller {
     pub const CMD_SHOW_SETTINGS: u32 = 2012;
     pub const CMD_SHOW_SKIN_DLG: u32 = 2013;
     pub const CMD_SHOW_PLUGIN_DLG: u32 = 2014;
+    pub const CMD_TB_TOGGLE_NET: u32 = 2020;
+    pub const CMD_TB_TOGGLE_CPU_MEM: u32 = 2021;
+    pub const CMD_TB_TOGGLE_GPU_DISK: u32 = 2022;
+    pub const CMD_TB_TOGGLE_TEMP: u32 = 2023;
+    pub const CMD_TB_TOGGLE_EXTRA_TEMP: u32 = 2024;
+    pub const CMD_TB_TOGGLE_FREQ_TRAFFIC: u32 = 2025;
+    pub const CMD_TB_TOGGLE_GRAPH: u32 = 2026;
+    pub const CMD_TB_TOGGLE_HORIZONTAL: u32 = 2027;
+    pub const CMD_TB_TOGGLE_COLORFUL: u32 = 2028;
+    pub const CMD_TB_TOGGLE_LEFT_POS: u32 = 2029;
     pub const CMD_EXIT: u32 = 2099;
 
     pub const CMD_ADAPTER_AUTO: u32 = 2100;
@@ -323,6 +333,78 @@ mod controller {
             CMD_TOGGLE_TASKBAR => {
                 with_controller_mut(|ctrl| {
                     ctrl.config.taskbar.enabled = !ctrl.config.taskbar.enabled;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_NET => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.show_net_speed = !ctrl.config.taskbar.show_net_speed;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_CPU_MEM => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.show_cpu_memory = !ctrl.config.taskbar.show_cpu_memory;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_GPU_DISK => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.show_gpu_disk = !ctrl.config.taskbar.show_gpu_disk;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_TEMP => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.show_temperatures = !ctrl.config.taskbar.show_temperatures;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_EXTRA_TEMP => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.show_extra_temps = !ctrl.config.taskbar.show_extra_temps;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_FREQ_TRAFFIC => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.show_freq_traffic = !ctrl.config.taskbar.show_freq_traffic;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_GRAPH => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.show_resource_graph =
+                        !ctrl.config.taskbar.show_resource_graph;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_HORIZONTAL => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.horizontal_arrange =
+                        !ctrl.config.taskbar.horizontal_arrange;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_COLORFUL => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.colorful_items = !ctrl.config.taskbar.colorful_items;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_LEFT_POS => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.position_on_left = !ctrl.config.taskbar.position_on_left;
                     ctrl.save_config();
                 });
                 apply_settings_to_windows();

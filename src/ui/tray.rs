@@ -18,8 +18,11 @@ mod win_tray {
     use crate::ui::{
         CMD_ADAPTER_ALL, CMD_ADAPTER_AUTO, CMD_ADAPTER_BASE, CMD_EXIT, CMD_PLUGIN_CMD_BASE,
         CMD_SHOW_HISTORY, CMD_SHOW_NET_INFO, CMD_SHOW_PLUGIN_DLG, CMD_SHOW_SETTINGS,
-        CMD_SHOW_SKIN_DLG, CMD_SKIN_BASE, CMD_TOGGLE_ALWAYS_ON_TOP, CMD_TOGGLE_AUTO_START,
-        CMD_TOGGLE_FLOATING, CMD_TOGGLE_FULLSCREEN_HIDE, CMD_TOGGLE_LOCK_POS, CMD_TOGGLE_MORE_INFO,
+        CMD_SHOW_SKIN_DLG, CMD_SKIN_BASE, CMD_TB_TOGGLE_COLORFUL, CMD_TB_TOGGLE_CPU_MEM,
+        CMD_TB_TOGGLE_EXTRA_TEMP, CMD_TB_TOGGLE_FREQ_TRAFFIC, CMD_TB_TOGGLE_GPU_DISK,
+        CMD_TB_TOGGLE_GRAPH, CMD_TB_TOGGLE_HORIZONTAL, CMD_TB_TOGGLE_LEFT_POS, CMD_TB_TOGGLE_NET,
+        CMD_TB_TOGGLE_TEMP, CMD_TOGGLE_ALWAYS_ON_TOP, CMD_TOGGLE_AUTO_START, CMD_TOGGLE_FLOATING,
+        CMD_TOGGLE_FULLSCREEN_HIDE, CMD_TOGGLE_LOCK_POS, CMD_TOGGLE_MORE_INFO,
         CMD_TOGGLE_PENETRATE, CMD_TOGGLE_SPEED_UNIT, CMD_TOGGLE_TASKBAR, WM_TRAY_ICON,
         dispatch_command, with_controller, with_controller_mut,
     };
@@ -180,6 +183,70 @@ mod win_tray {
                 "显示任务栏窗口",
                 cfg.taskbar.enabled,
             );
+            if let Ok(tb_menu) = CreatePopupMenu() {
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_NET,
+                    "显示网速 (上传/下载)",
+                    cfg.taskbar.show_net_speed,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_CPU_MEM,
+                    "显示 CPU / 内存占用",
+                    cfg.taskbar.show_cpu_memory,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_GPU_DISK,
+                    "显示 GPU / 硬盘占用",
+                    cfg.taskbar.show_gpu_disk,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_TEMP,
+                    "显示 CPU / GPU 温度",
+                    cfg.taskbar.show_temperatures,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_EXTRA_TEMP,
+                    "显示硬盘 / 主板温度",
+                    cfg.taskbar.show_extra_temps,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_FREQ_TRAFFIC,
+                    "显示 CPU 主频 / 今日流量",
+                    cfg.taskbar.show_freq_traffic,
+                );
+                append_sep(tb_menu);
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_GRAPH,
+                    "显示资源占用进度条",
+                    cfg.taskbar.show_resource_graph,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_COLORFUL,
+                    "分项彩色显示",
+                    cfg.taskbar.colorful_items,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_HORIZONTAL,
+                    "单行横向排列",
+                    cfg.taskbar.horizontal_arrange,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_LEFT_POS,
+                    "靠任务栏左侧显示 (Win11 居中适用)",
+                    cfg.taskbar.position_on_left,
+                );
+                append_submenu(menu, tb_menu, "任务栏显示内容");
+            }
             append_check(
                 menu,
                 CMD_TOGGLE_MORE_INFO,
