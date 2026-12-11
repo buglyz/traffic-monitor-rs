@@ -16,8 +16,7 @@ mod win_info_dialogs {
 
     use crate::config::AppConfig;
     use crate::monitor::format::{
-        format_bytes, format_freq_mhz, format_link_speed, format_percent, format_speed,
-        format_temp,
+        format_bytes, format_freq_mhz, format_link_speed, format_percent, format_speed, format_temp,
     };
     use crate::monitor::history::HistoryViewType;
     use crate::ui::dialogs::helpers::{create_child_control, current_hinstance};
@@ -111,8 +110,30 @@ mod win_info_dialogs {
                 ID_EDIT_CONTENT,
             );
             let btn = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(hwnd, "BUTTON", "刷新", btn, WINDOW_EX_STYLE(0), 372, 362, 84, 28, ID_BTN_REFRESH);
-            let _ = create_child_control(hwnd, "BUTTON", "关闭", btn, WINDOW_EX_STYLE(0), 468, 362, 84, 28, ID_BTN_CLOSE);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "刷新",
+                btn,
+                WINDOW_EX_STYLE(0),
+                372,
+                362,
+                84,
+                28,
+                ID_BTN_REFRESH,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "关闭",
+                btn,
+                WINDOW_EX_STYLE(0),
+                468,
+                362,
+                84,
+                28,
+                ID_BTN_CLOSE,
+            );
 
             NET_DLG_HWND.with(|cell| cell.set(hwnd));
             populate_network_text(hwnd);
@@ -171,11 +192,66 @@ mod win_info_dialogs {
             };
 
             let btn = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(hwnd, "BUTTON", "日视图", btn, WINDOW_EX_STYLE(0), 12, 10, 68, 26, ID_BTN_VIEW_DAY);
-            let _ = create_child_control(hwnd, "BUTTON", "周视图", btn, WINDOW_EX_STYLE(0), 86, 10, 68, 26, ID_BTN_VIEW_WEEK);
-            let _ = create_child_control(hwnd, "BUTTON", "月视图", btn, WINDOW_EX_STYLE(0), 160, 10, 68, 26, ID_BTN_VIEW_MONTH);
-            let _ = create_child_control(hwnd, "BUTTON", "季视图", btn, WINDOW_EX_STYLE(0), 234, 10, 68, 26, ID_BTN_VIEW_QUARTER);
-            let _ = create_child_control(hwnd, "BUTTON", "年视图", btn, WINDOW_EX_STYLE(0), 308, 10, 68, 26, ID_BTN_VIEW_YEAR);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "日视图",
+                btn,
+                WINDOW_EX_STYLE(0),
+                12,
+                10,
+                68,
+                26,
+                ID_BTN_VIEW_DAY,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "周视图",
+                btn,
+                WINDOW_EX_STYLE(0),
+                86,
+                10,
+                68,
+                26,
+                ID_BTN_VIEW_WEEK,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "月视图",
+                btn,
+                WINDOW_EX_STYLE(0),
+                160,
+                10,
+                68,
+                26,
+                ID_BTN_VIEW_MONTH,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "季视图",
+                btn,
+                WINDOW_EX_STYLE(0),
+                234,
+                10,
+                68,
+                26,
+                ID_BTN_VIEW_QUARTER,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "年视图",
+                btn,
+                WINDOW_EX_STYLE(0),
+                308,
+                10,
+                68,
+                26,
+                ID_BTN_VIEW_YEAR,
+            );
 
             let _ = create_child_control(
                 hwnd,
@@ -193,10 +269,54 @@ mod win_info_dialogs {
                 316,
                 ID_EDIT_CONTENT,
             );
-            let _ = create_child_control(hwnd, "BUTTON", "导出 CSV", btn, WINDOW_EX_STYLE(0), 12, 372, 84, 28, ID_BTN_EXPORT);
-            let _ = create_child_control(hwnd, "BUTTON", "清空记录", btn, WINDOW_EX_STYLE(0), 104, 372, 84, 28, ID_BTN_CLEAR);
-            let _ = create_child_control(hwnd, "BUTTON", "刷新", btn, WINDOW_EX_STYLE(0), 356, 372, 84, 28, ID_BTN_REFRESH);
-            let _ = create_child_control(hwnd, "BUTTON", "关闭", btn, WINDOW_EX_STYLE(0), 448, 372, 84, 28, ID_BTN_CLOSE);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "导出 CSV",
+                btn,
+                WINDOW_EX_STYLE(0),
+                12,
+                372,
+                84,
+                28,
+                ID_BTN_EXPORT,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "清空记录",
+                btn,
+                WINDOW_EX_STYLE(0),
+                104,
+                372,
+                84,
+                28,
+                ID_BTN_CLEAR,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "刷新",
+                btn,
+                WINDOW_EX_STYLE(0),
+                356,
+                372,
+                84,
+                28,
+                ID_BTN_REFRESH,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "关闭",
+                btn,
+                WINDOW_EX_STYLE(0),
+                448,
+                372,
+                84,
+                28,
+                ID_BTN_CLOSE,
+            );
 
             HIST_DLG_HWND.with(|cell| cell.set(hwnd));
             populate_history_text(hwnd);

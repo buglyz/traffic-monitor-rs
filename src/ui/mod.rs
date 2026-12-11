@@ -85,7 +85,8 @@ mod controller {
             let plugin_config_dir = AppConfig::plugin_config_dir();
             let available_skins = SkinTheme::list_available(&skins_dir);
             let skin = SkinTheme::load(&skins_dir, &config.floating.skin_name);
-            let monitor = SystemMonitor::new(&history_path, config.general.enable_hardware_temperature);
+            let monitor =
+                SystemMonitor::new(&history_path, config.general.enable_hardware_temperature);
             let mut plugin_manager = PluginManager::new(&plugin_config_dir);
             plugin_manager.load_plugins(
                 &plugins_dir,
@@ -151,7 +152,11 @@ mod controller {
     }
 
     pub fn with_controller_mut<R>(f: impl FnOnce(&mut AppController) -> R) -> Option<R> {
-        CONTROLLER.with(|cell| cell.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
+        CONTROLLER.with(|cell| {
+            cell.try_borrow_mut()
+                .ok()
+                .and_then(|mut g| g.as_mut().map(f))
+        })
     }
 
     /// Perform one telemetry sampling tick, update plugins, check threshold alerts, and repaint.

@@ -191,10 +191,7 @@ unsafe extern "C" fn host_get_monitor_value_string(
     host.empty_wide.as_ptr()
 }
 
-unsafe extern "C" fn host_show_notify_message(
-    this: *mut ITrafficMonitorRaw,
-    str_msg: *const u16,
-) {
+unsafe extern "C" fn host_show_notify_message(this: *mut ITrafficMonitorRaw, str_msg: *const u16) {
     // SAFETY: `this` points to `TrafficMonitorHost` and `str_msg` is a wide C string.
     let Some(host) = (unsafe { host_ref(this) }) else {
         return;

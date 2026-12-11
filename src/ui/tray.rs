@@ -49,8 +49,7 @@ mod win_tray {
             let cpu = format_percent(snap.system.cpu_percent);
             let mem = format_percent(snap.system.memory_percent);
             let today = format_bytes(snap.traffic_summary.today.total_bytes());
-            let mut tip =
-                format!("↑ {up}  ↓ {down}\nCPU {cpu}  内存 {mem}\n今日: {today}");
+            let mut tip = format!("↑ {up}  ↓ {down}\nCPU {cpu}  内存 {mem}\n今日: {today}");
             let plugin_tips = ctrl.plugin_manager.collect_tooltips();
             if let Some(first) = plugin_tips.first() {
                 tip.push('\n');
@@ -169,8 +168,18 @@ mod win_tray {
             }
 
             append_sep(menu);
-            append_check(menu, CMD_TOGGLE_FLOATING, "显示主窗口", cfg.floating.visible);
-            append_check(menu, CMD_TOGGLE_TASKBAR, "显示任务栏窗口", cfg.taskbar.enabled);
+            append_check(
+                menu,
+                CMD_TOGGLE_FLOATING,
+                "显示主窗口",
+                cfg.floating.visible,
+            );
+            append_check(
+                menu,
+                CMD_TOGGLE_TASKBAR,
+                "显示任务栏窗口",
+                cfg.taskbar.enabled,
+            );
             append_check(
                 menu,
                 CMD_TOGGLE_MORE_INFO,
@@ -258,7 +267,11 @@ mod win_tray {
 
     fn write_wide_buf<const N: usize>(dst: &mut [u16; N], text: &str) {
         dst.fill(0);
-        for (slot, ch) in dst.iter_mut().take(N.saturating_sub(1)).zip(text.encode_utf16()) {
+        for (slot, ch) in dst
+            .iter_mut()
+            .take(N.saturating_sub(1))
+            .zip(text.encode_utf16())
+        {
             *slot = ch;
         }
     }

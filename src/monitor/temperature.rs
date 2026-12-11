@@ -150,7 +150,9 @@ fn query_lhm_or_ohm(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot) {
                 if snap.hdd_c.is_none() {
                     snap.hdd_c = Some(val);
                 }
-            } else if (ident.contains("lpc") || ident.contains("mainboard") || name.contains("board"))
+            } else if (ident.contains("lpc")
+                || ident.contains("mainboard")
+                || name.contains("board"))
                 && snap.mainboard_c.is_none()
             {
                 snap.mainboard_c = Some(val);
@@ -218,8 +220,10 @@ impl NvmlProbe {
         // SAFETY: Look up standard C ABI NVML exports and transmute to exact C signatures.
         unsafe {
             let init_sym = GetProcAddress(module, PCSTR(c"nvmlInit_v2".as_ptr().cast()));
-            let handle_sym =
-                GetProcAddress(module, PCSTR(c"nvmlDeviceGetHandleByIndex_v2".as_ptr().cast()));
+            let handle_sym = GetProcAddress(
+                module,
+                PCSTR(c"nvmlDeviceGetHandleByIndex_v2".as_ptr().cast()),
+            );
             let temp_sym =
                 GetProcAddress(module, PCSTR(c"nvmlDeviceGetTemperature".as_ptr().cast()));
             let util_sym = GetProcAddress(

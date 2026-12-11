@@ -269,8 +269,9 @@ impl SkinTheme {
                         }
                     }
                     "specify_each_item_color" => {
-                        xml_layout.specify_each_item_color =
-                            child.text().is_some_and(|t| t.trim() == "1" || t.trim() == "true");
+                        xml_layout.specify_each_item_color = child
+                            .text()
+                            .is_some_and(|t| t.trim() == "1" || t.trim() == "true");
                     }
                     "font" => {
                         if let Some(name) = child.attribute("name")
@@ -278,7 +279,8 @@ impl SkinTheme {
                         {
                             theme.font_name = name.trim().to_owned();
                         }
-                        if let Some(sz) = child.attribute("size").and_then(|s| s.parse::<i32>().ok())
+                        if let Some(sz) =
+                            child.attribute("size").and_then(|s| s.parse::<i32>().ok())
                         {
                             theme.font_size = ((sz * 4) / 3).clamp(10, 28);
                         }
@@ -373,8 +375,14 @@ fn parse_xml_layout(node: roxmltree::Node<'_, '_>) -> SkinLayout {
             _ => SkinAlignment::Left,
         };
         let item = SkinLayoutItem {
-            x: child.attribute("x").and_then(|s| s.parse().ok()).unwrap_or(0),
-            y: child.attribute("y").and_then(|s| s.parse().ok()).unwrap_or(0),
+            x: child
+                .attribute("x")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
+            y: child
+                .attribute("y")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
             width: child
                 .attribute("width")
                 .and_then(|s| s.parse().ok())
@@ -384,7 +392,9 @@ fn parse_xml_layout(node: roxmltree::Node<'_, '_>) -> SkinLayout {
                 .attribute("show")
                 .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
         };
-        layout.items.insert(child.tag_name().name().to_owned(), item);
+        layout
+            .items
+            .insert(child.tag_name().name().to_owned(), item);
     }
     layout
 }

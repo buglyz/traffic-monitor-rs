@@ -117,16 +117,101 @@ mod win_settings_dialog {
             let edit = WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(ES_NUMBER as u32);
 
             // Section 1: General
-            let _ = create_child_control(hwnd, "STATIC", "【常规与监控设置】", lbl, WINDOW_EX_STYLE(0), 16, 10, 200, 18, 0);
-            add_checkbox(hwnd, "开机自动启动", 20, 32, 185, ID_CHK_AUTOSTART, cfg.general.auto_start, chk);
-            add_checkbox(hwnd, "记录每日历史流量", 225, 32, 185, ID_CHK_RECORD_HIST, cfg.general.record_history, chk);
-            add_checkbox(hwnd, "使用比特单位 (b/s)", 20, 56, 185, ID_CHK_BITS_UNIT, cfg.general.speed_unit == SpeedUnit::BitsPerSec, chk);
-            add_checkbox(hwnd, "简短单位 (K/M/G)", 225, 56, 185, ID_CHK_SHORT_UNIT, cfg.general.speed_short_mode, chk);
-            add_checkbox(hwnd, "交换上传/下载位置", 20, 80, 185, ID_CHK_SWAP_UD, cfg.general.swap_up_down, chk);
-            add_checkbox(hwnd, "温度使用华氏度 (℉)", 225, 80, 185, ID_CHK_FAHRENHEIT, cfg.general.temperature_unit == TemperatureUnit::Fahrenheit, chk);
-            add_checkbox(hwnd, "启用硬件温度监控", 20, 104, 185, ID_CHK_ENABLE_TEMP, cfg.general.enable_hardware_temperature, chk);
+            let _ = create_child_control(
+                hwnd,
+                "STATIC",
+                "【常规与监控设置】",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                16,
+                10,
+                200,
+                18,
+                0,
+            );
+            add_checkbox(
+                hwnd,
+                "开机自动启动",
+                20,
+                32,
+                185,
+                ID_CHK_AUTOSTART,
+                cfg.general.auto_start,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "记录每日历史流量",
+                225,
+                32,
+                185,
+                ID_CHK_RECORD_HIST,
+                cfg.general.record_history,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "使用比特单位 (b/s)",
+                20,
+                56,
+                185,
+                ID_CHK_BITS_UNIT,
+                cfg.general.speed_unit == SpeedUnit::BitsPerSec,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "简短单位 (K/M/G)",
+                225,
+                56,
+                185,
+                ID_CHK_SHORT_UNIT,
+                cfg.general.speed_short_mode,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "交换上传/下载位置",
+                20,
+                80,
+                185,
+                ID_CHK_SWAP_UD,
+                cfg.general.swap_up_down,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "温度使用华氏度 (℉)",
+                225,
+                80,
+                185,
+                ID_CHK_FAHRENHEIT,
+                cfg.general.temperature_unit == TemperatureUnit::Fahrenheit,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "启用硬件温度监控",
+                20,
+                104,
+                185,
+                ID_CHK_ENABLE_TEMP,
+                cfg.general.enable_hardware_temperature,
+                chk,
+            );
 
-            let _ = create_child_control(hwnd, "STATIC", "刷新间隔 (ms):", lbl, WINDOW_EX_STYLE(0), 225, 106, 95, 20, 0);
+            let _ = create_child_control(
+                hwnd,
+                "STATIC",
+                "刷新间隔 (ms):",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                225,
+                106,
+                95,
+                20,
+                0,
+            );
             let _ = create_child_control(
                 hwnd,
                 "EDIT",
@@ -141,16 +226,101 @@ mod win_settings_dialog {
             );
 
             // Section 2: Floating window
-            let _ = create_child_control(hwnd, "STATIC", "【悬浮主窗口】", lbl, WINDOW_EX_STYLE(0), 16, 140, 200, 18, 0);
-            add_checkbox(hwnd, "显示悬浮主窗口", 20, 162, 185, ID_CHK_FLOAT_VISIBLE, cfg.floating.visible, chk);
-            add_checkbox(hwnd, "展开显示更多硬件信息", 225, 162, 195, ID_CHK_FLOAT_MORE, cfg.floating.show_more_info, chk);
-            add_checkbox(hwnd, "总是置顶", 20, 186, 185, ID_CHK_FLOAT_TOPMOST, cfg.floating.always_on_top, chk);
-            add_checkbox(hwnd, "鼠标穿透", 225, 186, 185, ID_CHK_FLOAT_PENETRATE, cfg.floating.mouse_penetrate, chk);
-            add_checkbox(hwnd, "锁定窗口位置", 20, 210, 185, ID_CHK_FLOAT_LOCK, cfg.floating.lock_position, chk);
-            add_checkbox(hwnd, "全屏时自动隐藏", 225, 210, 185, ID_CHK_FLOAT_FS_HIDE, cfg.floating.hide_on_fullscreen, chk);
-            add_checkbox(hwnd, "贴边自动吸附屏幕边缘", 20, 234, 185, ID_CHK_FLOAT_SNAP, cfg.floating.snap_to_screen_edge, chk);
+            let _ = create_child_control(
+                hwnd,
+                "STATIC",
+                "【悬浮主窗口】",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                16,
+                140,
+                200,
+                18,
+                0,
+            );
+            add_checkbox(
+                hwnd,
+                "显示悬浮主窗口",
+                20,
+                162,
+                185,
+                ID_CHK_FLOAT_VISIBLE,
+                cfg.floating.visible,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "展开显示更多硬件信息",
+                225,
+                162,
+                195,
+                ID_CHK_FLOAT_MORE,
+                cfg.floating.show_more_info,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "总是置顶",
+                20,
+                186,
+                185,
+                ID_CHK_FLOAT_TOPMOST,
+                cfg.floating.always_on_top,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "鼠标穿透",
+                225,
+                186,
+                185,
+                ID_CHK_FLOAT_PENETRATE,
+                cfg.floating.mouse_penetrate,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "锁定窗口位置",
+                20,
+                210,
+                185,
+                ID_CHK_FLOAT_LOCK,
+                cfg.floating.lock_position,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "全屏时自动隐藏",
+                225,
+                210,
+                185,
+                ID_CHK_FLOAT_FS_HIDE,
+                cfg.floating.hide_on_fullscreen,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "贴边自动吸附屏幕边缘",
+                20,
+                234,
+                185,
+                ID_CHK_FLOAT_SNAP,
+                cfg.floating.snap_to_screen_edge,
+                chk,
+            );
 
-            let _ = create_child_control(hwnd, "STATIC", "不透明度 (40-255):", lbl, WINDOW_EX_STYLE(0), 225, 236, 110, 20, 0);
+            let _ = create_child_control(
+                hwnd,
+                "STATIC",
+                "不透明度 (40-255):",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                225,
+                236,
+                110,
+                20,
+                0,
+            );
             let _ = create_child_control(
                 hwnd,
                 "EDIT",
@@ -165,25 +335,159 @@ mod win_settings_dialog {
             );
 
             // Section 3: Taskbar widget
-            let _ = create_child_control(hwnd, "STATIC", "【任务栏嵌入窗口】", lbl, WINDOW_EX_STYLE(0), 16, 270, 220, 18, 0);
-            add_checkbox(hwnd, "启用任务栏监控显示", 20, 292, 185, ID_CHK_TB_ENABLED, cfg.taskbar.enabled, chk);
-            add_checkbox(hwnd, "自动适配深浅色主题", 225, 292, 185, ID_CHK_TB_AUTO_THEME, cfg.taskbar.auto_adapt_theme, chk);
-            add_checkbox(hwnd, "显示 CPU / 内存", 20, 316, 185, ID_CHK_TB_CPU_MEM, cfg.taskbar.show_cpu_memory, chk);
-            add_checkbox(hwnd, "显示 GPU / 硬盘", 225, 316, 185, ID_CHK_TB_GPU_DISK, cfg.taskbar.show_gpu_disk, chk);
-            add_checkbox(hwnd, "显示 CPU / GPU 温度", 20, 340, 185, ID_CHK_TB_TEMP, cfg.taskbar.show_temperatures, chk);
-            add_checkbox(hwnd, "显示已加载插件项目", 225, 340, 185, ID_CHK_TB_PLUGINS, cfg.taskbar.show_plugins, chk);
-            add_checkbox(hwnd, "显示资源占用进度条", 20, 364, 185, ID_CHK_TB_GRAPH, cfg.taskbar.show_resource_graph, chk);
+            let _ = create_child_control(
+                hwnd,
+                "STATIC",
+                "【任务栏嵌入窗口】",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                16,
+                270,
+                220,
+                18,
+                0,
+            );
+            add_checkbox(
+                hwnd,
+                "启用任务栏监控显示",
+                20,
+                292,
+                185,
+                ID_CHK_TB_ENABLED,
+                cfg.taskbar.enabled,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "自动适配深浅色主题",
+                225,
+                292,
+                185,
+                ID_CHK_TB_AUTO_THEME,
+                cfg.taskbar.auto_adapt_theme,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "显示 CPU / 内存",
+                20,
+                316,
+                185,
+                ID_CHK_TB_CPU_MEM,
+                cfg.taskbar.show_cpu_memory,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "显示 GPU / 硬盘",
+                225,
+                316,
+                185,
+                ID_CHK_TB_GPU_DISK,
+                cfg.taskbar.show_gpu_disk,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "显示 CPU / GPU 温度",
+                20,
+                340,
+                185,
+                ID_CHK_TB_TEMP,
+                cfg.taskbar.show_temperatures,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "显示已加载插件项目",
+                225,
+                340,
+                185,
+                ID_CHK_TB_PLUGINS,
+                cfg.taskbar.show_plugins,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "显示资源占用进度条",
+                20,
+                364,
+                185,
+                ID_CHK_TB_GRAPH,
+                cfg.taskbar.show_resource_graph,
+                chk,
+            );
 
             // Section 4: Threshold alerts
-            let _ = create_child_control(hwnd, "STATIC", "【超限提醒通知】", lbl, WINDOW_EX_STYLE(0), 16, 398, 220, 18, 0);
-            add_checkbox(hwnd, "内存 >= 85% 气泡提醒", 20, 420, 185, ID_CHK_ALERT_MEM, cfg.general.notifications.memory_tip_enable, chk);
-            add_checkbox(hwnd, "CPU >= 85℃ 气泡提醒", 225, 420, 185, ID_CHK_ALERT_CPU_TEMP, cfg.general.notifications.cpu_temp_tip_enable, chk);
-            add_checkbox(hwnd, "今日流量 >= 1GB 提醒", 20, 444, 185, ID_CHK_ALERT_TRAFFIC, cfg.general.notifications.traffic_tip_enable, chk);
+            let _ = create_child_control(
+                hwnd,
+                "STATIC",
+                "【超限提醒通知】",
+                lbl,
+                WINDOW_EX_STYLE(0),
+                16,
+                398,
+                220,
+                18,
+                0,
+            );
+            add_checkbox(
+                hwnd,
+                "内存 >= 85% 气泡提醒",
+                20,
+                420,
+                185,
+                ID_CHK_ALERT_MEM,
+                cfg.general.notifications.memory_tip_enable,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "CPU >= 85℃ 气泡提醒",
+                225,
+                420,
+                185,
+                ID_CHK_ALERT_CPU_TEMP,
+                cfg.general.notifications.cpu_temp_tip_enable,
+                chk,
+            );
+            add_checkbox(
+                hwnd,
+                "今日流量 >= 1GB 提醒",
+                20,
+                444,
+                185,
+                ID_CHK_ALERT_TRAFFIC,
+                cfg.general.notifications.traffic_tip_enable,
+                chk,
+            );
 
             // Footer buttons
             let btn_style = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(hwnd, "BUTTON", "保存并应用", btn_style, WINDOW_EX_STYLE(0), 232, 478, 96, 30, ID_BTN_SAVE);
-            let _ = create_child_control(hwnd, "BUTTON", "取消", btn_style, WINDOW_EX_STYLE(0), 340, 478, 84, 30, ID_BTN_CANCEL);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "保存并应用",
+                btn_style,
+                WINDOW_EX_STYLE(0),
+                232,
+                478,
+                96,
+                30,
+                ID_BTN_SAVE,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "取消",
+                btn_style,
+                WINDOW_EX_STYLE(0),
+                340,
+                478,
+                84,
+                30,
+                ID_BTN_CANCEL,
+            );
 
             SETTINGS_HWND.with(|cell| cell.set(hwnd));
             let _ = ShowWindow(hwnd, SW_SHOW);
@@ -203,10 +507,25 @@ mod win_settings_dialog {
     ) {
         // SAFETY: Creates checkbox child control and sets initial check state.
         let ctrl = unsafe {
-            create_child_control(parent, "BUTTON", label, style, WINDOW_EX_STYLE(0), x, y, w, 20, id)
+            create_child_control(
+                parent,
+                "BUTTON",
+                label,
+                style,
+                WINDOW_EX_STYLE(0),
+                x,
+                y,
+                w,
+                20,
+                id,
+            )
         };
         if !ctrl.0.is_null() {
-            let state = if checked { BST_CHECKED.0 } else { BST_UNCHECKED.0 };
+            let state = if checked {
+                BST_CHECKED.0
+            } else {
+                BST_UNCHECKED.0
+            };
             // SAFETY: Sends `BM_SETCHECK` to the newly created checkbox.
             let _ = unsafe { SendMessageW(ctrl, BM_SETCHECK, WPARAM(state as usize), LPARAM(0)) };
         }
@@ -262,8 +581,11 @@ mod win_settings_dialog {
                 TemperatureUnit::Celsius
             };
             ctrl.config.general.enable_hardware_temperature = is_checked(hwnd, ID_CHK_ENABLE_TEMP);
-            ctrl.config.general.refresh_interval_ms =
-                read_u32(hwnd, ID_EDIT_INTERVAL, ctrl.config.general.refresh_interval_ms);
+            ctrl.config.general.refresh_interval_ms = read_u32(
+                hwnd,
+                ID_EDIT_INTERVAL,
+                ctrl.config.general.refresh_interval_ms,
+            );
 
             ctrl.config.floating.visible = is_checked(hwnd, ID_CHK_FLOAT_VISIBLE);
             ctrl.config.floating.show_more_info = is_checked(hwnd, ID_CHK_FLOAT_MORE);
@@ -272,9 +594,12 @@ mod win_settings_dialog {
             ctrl.config.floating.lock_position = is_checked(hwnd, ID_CHK_FLOAT_LOCK);
             ctrl.config.floating.hide_on_fullscreen = is_checked(hwnd, ID_CHK_FLOAT_FS_HIDE);
             ctrl.config.floating.snap_to_screen_edge = is_checked(hwnd, ID_CHK_FLOAT_SNAP);
-            ctrl.config.floating.opacity =
-                read_u32(hwnd, ID_EDIT_OPACITY, u32::from(ctrl.config.floating.opacity))
-                    .clamp(40, 255) as u8;
+            ctrl.config.floating.opacity = read_u32(
+                hwnd,
+                ID_EDIT_OPACITY,
+                u32::from(ctrl.config.floating.opacity),
+            )
+            .clamp(40, 255) as u8;
 
             ctrl.config.taskbar.enabled = is_checked(hwnd, ID_CHK_TB_ENABLED);
             ctrl.config.taskbar.auto_adapt_theme = is_checked(hwnd, ID_CHK_TB_AUTO_THEME);

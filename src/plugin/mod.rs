@@ -364,13 +364,8 @@ impl PluginManager {
                 continue;
             }
 
-            let loaded = self.register_raw_plugin(
-                file_name,
-                path,
-                module,
-                raw_plugin,
-                &config_dir_wide,
-            );
+            let loaded =
+                self.register_raw_plugin(file_name, path, module, raw_plugin, &config_dir_wide);
             for item in &loaded.items {
                 self.items.push(item.clone());
             }
@@ -488,9 +483,21 @@ impl PluginManager {
             memory_usage: snap.system.memory_percent.round() as i32,
             gpu_usage: snap.gpu_percent().round() as i32,
             hdd_usage: snap.hardware.disk_percent.round() as i32,
-            cpu_temperature: snap.temperatures.cpu_c.map(|v| v.round() as i32).unwrap_or(-1),
-            gpu_temperature: snap.temperatures.gpu_c.map(|v| v.round() as i32).unwrap_or(-1),
-            hdd_temperature: snap.temperatures.hdd_c.map(|v| v.round() as i32).unwrap_or(-1),
+            cpu_temperature: snap
+                .temperatures
+                .cpu_c
+                .map(|v| v.round() as i32)
+                .unwrap_or(-1),
+            gpu_temperature: snap
+                .temperatures
+                .gpu_c
+                .map(|v| v.round() as i32)
+                .unwrap_or(-1),
+            hdd_temperature: snap
+                .temperatures
+                .hdd_c
+                .map(|v| v.round() as i32)
+                .unwrap_or(-1),
             main_board_temperature: snap
                 .temperatures
                 .mainboard_c
@@ -600,7 +607,11 @@ impl PluginManager {
     }
 
     /// Open a plugin's native options dialog; returns `Ok(true)` if options changed.
-    pub fn show_plugin_options(&self, plugin_index: usize, parent_hwnd: *mut c_void) -> Option<bool> {
+    pub fn show_plugin_options(
+        &self,
+        plugin_index: usize,
+        parent_hwnd: *mut c_void,
+    ) -> Option<bool> {
         let plugin = self.plugins.get(plugin_index)?;
         if plugin.state != PluginState::Loaded || plugin.raw.is_null() {
             return None;
@@ -789,10 +800,7 @@ mod tests {
             std::ptr::null()
         }
     }
-    unsafe extern "C" fn mock_on_monitor(
-        _this: *mut ITMPluginRaw,
-        info: *const RawMonitorInfo,
-    ) {
+    unsafe extern "C" fn mock_on_monitor(_this: *mut ITMPluginRaw, info: *const RawMonitorInfo) {
         if !info.is_null() {
             LAST_CPU_SEEN.store(unsafe { (*info).cpu_usage }, Ordering::SeqCst);
         }
@@ -823,10 +831,7 @@ mod tests {
     unsafe extern "C" fn mock_cmd_chk(_this: *mut ITMPluginRaw, _idx: i32) -> i32 {
         0
     }
-    unsafe extern "C" fn mock_on_init(
-        _this: *mut ITMPluginRaw,
-        app: *mut ITrafficMonitorRaw,
-    ) {
+    unsafe extern "C" fn mock_on_init(_this: *mut ITMPluginRaw, app: *mut ITrafficMonitorRaw) {
         if !app.is_null() {
             let v = unsafe { ((*(*app).vtable).get_api_version)(app) };
             HOST_VERSION_SEEN.store(v, Ordering::SeqCst);

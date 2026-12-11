@@ -121,10 +121,54 @@ mod win_plugin_skin_dialogs {
             );
 
             let btn = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(hwnd, "BUTTON", "插件选项...", btn, WINDOW_EX_STYLE(0), 12, 320, 96, 28, ID_BTN_PRIMARY);
-            let _ = create_child_control(hwnd, "BUTTON", "启用 / 禁用", btn, WINDOW_EX_STYLE(0), 116, 320, 96, 28, ID_BTN_SECONDARY);
-            let _ = create_child_control(hwnd, "BUTTON", "打开 plugins 目录", btn, WINDOW_EX_STYLE(0), 220, 320, 126, 28, ID_BTN_FOLDER);
-            let _ = create_child_control(hwnd, "BUTTON", "关闭", btn, WINDOW_EX_STYLE(0), 450, 320, 84, 28, ID_BTN_CLOSE);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "插件选项...",
+                btn,
+                WINDOW_EX_STYLE(0),
+                12,
+                320,
+                96,
+                28,
+                ID_BTN_PRIMARY,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "启用 / 禁用",
+                btn,
+                WINDOW_EX_STYLE(0),
+                116,
+                320,
+                96,
+                28,
+                ID_BTN_SECONDARY,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "打开 plugins 目录",
+                btn,
+                WINDOW_EX_STYLE(0),
+                220,
+                320,
+                126,
+                28,
+                ID_BTN_FOLDER,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "关闭",
+                btn,
+                WINDOW_EX_STYLE(0),
+                450,
+                320,
+                84,
+                28,
+                ID_BTN_CLOSE,
+            );
 
             PLUGIN_DLG_HWND.with(|cell| cell.set(hwnd));
             populate_plugin_list(hwnd);
@@ -213,9 +257,42 @@ mod win_plugin_skin_dialogs {
             );
 
             let btn = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(hwnd, "BUTTON", "应用皮肤", btn, WINDOW_EX_STYLE(0), 12, 262, 92, 28, ID_BTN_PRIMARY);
-            let _ = create_child_control(hwnd, "BUTTON", "打开 skins 目录", btn, WINDOW_EX_STYLE(0), 114, 262, 118, 28, ID_BTN_FOLDER);
-            let _ = create_child_control(hwnd, "BUTTON", "关闭", btn, WINDOW_EX_STYLE(0), 370, 262, 84, 28, ID_BTN_CLOSE);
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "应用皮肤",
+                btn,
+                WINDOW_EX_STYLE(0),
+                12,
+                262,
+                92,
+                28,
+                ID_BTN_PRIMARY,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "打开 skins 目录",
+                btn,
+                WINDOW_EX_STYLE(0),
+                114,
+                262,
+                118,
+                28,
+                ID_BTN_FOLDER,
+            );
+            let _ = create_child_control(
+                hwnd,
+                "BUTTON",
+                "关闭",
+                btn,
+                WINDOW_EX_STYLE(0),
+                370,
+                262,
+                84,
+                28,
+                ID_BTN_CLOSE,
+            );
 
             SKIN_DLG_HWND.with(|cell| cell.set(hwnd));
             populate_skin_list(hwnd);
@@ -239,7 +316,12 @@ mod win_plugin_skin_dialogs {
                 let _ = SendMessageW(list, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
                 for row in &rows {
                     let wide = to_wide(row);
-                    let _ = SendMessageW(list, LB_ADDSTRING, WPARAM(0), LPARAM(wide.as_ptr() as isize));
+                    let _ = SendMessageW(
+                        list,
+                        LB_ADDSTRING,
+                        WPARAM(0),
+                        LPARAM(wide.as_ptr() as isize),
+                    );
                 }
                 if !rows.is_empty() {
                     let _ = SendMessageW(list, LB_SETCURSEL, WPARAM(0), LPARAM(0));
@@ -329,7 +411,12 @@ mod win_plugin_skin_dialogs {
                 let _ = SendMessageW(list, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
                 for s in &skins {
                     let wide = to_wide(s);
-                    let _ = SendMessageW(list, LB_ADDSTRING, WPARAM(0), LPARAM(wide.as_ptr() as isize));
+                    let _ = SendMessageW(
+                        list,
+                        LB_ADDSTRING,
+                        WPARAM(0),
+                        LPARAM(wide.as_ptr() as isize),
+                    );
                 }
                 if !skins.is_empty() {
                     let _ = SendMessageW(list, LB_SETCURSEL, WPARAM(active_idx), LPARAM(0));
@@ -430,7 +517,10 @@ mod win_plugin_skin_dialogs {
                         let toggled_name = with_controller_mut(|ctrl| {
                             let file_name = ctrl.plugin_manager.plugins.get(sel)?.file_name.clone();
                             if !ctrl.config.general.disabled_plugins.remove(&file_name) {
-                                ctrl.config.general.disabled_plugins.insert(file_name.clone());
+                                ctrl.config
+                                    .general
+                                    .disabled_plugins
+                                    .insert(file_name.clone());
                             }
                             ctrl.save_config();
                             Some(file_name)

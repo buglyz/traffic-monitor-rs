@@ -160,8 +160,7 @@ pub struct ITMPluginVTable {
     pub is_command_checked:
         unsafe extern "C" fn(this: *mut ITMPluginRaw, command_index: i32) -> i32,
     // API v7+
-    pub on_initialize:
-        unsafe extern "C" fn(this: *mut ITMPluginRaw, app: *mut ITrafficMonitorRaw),
+    pub on_initialize: unsafe extern "C" fn(this: *mut ITMPluginRaw, app: *mut ITrafficMonitorRaw),
 }
 
 #[repr(C)]

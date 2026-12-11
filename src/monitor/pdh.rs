@@ -40,7 +40,8 @@ mod inner {
                 };
             }
 
-            let cpu_freq = add_counter(query, r"\Processor Information(_Total)\Processor Frequency");
+            let cpu_freq =
+                add_counter(query, r"\Processor Information(_Total)\Processor Frequency");
             let cpu_perf_pct = add_counter(
                 query,
                 r"\Processor Information(_Total)\% Processor Performance",

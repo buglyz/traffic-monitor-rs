@@ -153,9 +153,16 @@ mod win_taskbar {
     fn find_tray_notify_hwnd(shell_tray: HWND) -> Option<HWND> {
         let class = to_wide("TrayNotifyWnd");
         // SAFETY: Queries system tray notification area inside `Shell_TrayWnd`.
-        unsafe { FindWindowExW(shell_tray, HWND::default(), PCWSTR(class.as_ptr()), PCWSTR::null()) }
-            .ok()
-            .filter(|h| !h.0.is_null())
+        unsafe {
+            FindWindowExW(
+                shell_tray,
+                HWND::default(),
+                PCWSTR(class.as_ptr()),
+                PCWSTR::null(),
+            )
+        }
+        .ok()
+        .filter(|h| !h.0.is_null())
     }
 
     fn compute_desired_width(hwnd: HWND, cfg: &AppConfig) -> i32 {
@@ -180,8 +187,8 @@ mod win_taskbar {
                         let w = item.item_width(std::ptr::null_mut(), dpi).max(60);
                         total += w + 6;
                     } else {
-                        let sample_chars = item.label_text().chars().count()
-                            + item.sample_text().chars().count();
+                        let sample_chars =
+                            item.label_text().chars().count() + item.sample_text().chars().count();
                         let estimated_w = ((sample_chars as i32) * 7 + 16).clamp(80, 140);
                         max_text_col_w = max_text_col_w.max(estimated_w);
                         text_pair_count += 1;
@@ -243,7 +250,9 @@ mod win_taskbar {
         let hit_id = PLUGIN_HIT_RECTS.with(|cell| {
             cell.borrow()
                 .iter()
-                .find(|h| x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom)
+                .find(|h| {
+                    x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom
+                })
                 .map(|h| h.item_id.clone())
         });
         let Some(item_id) = hit_id else {
@@ -289,7 +298,11 @@ mod win_taskbar {
             }
             WM_MOUSEWHEEL => {
                 let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-                let ev = if delta > 0 { MT_WHEEL_UP } else { MT_WHEEL_DOWN };
+                let ev = if delta > 0 {
+                    MT_WHEEL_UP
+                } else {
+                    MT_WHEEL_DOWN
+                };
                 let _ = route_mouse_to_plugin(hwnd, ev, lparam);
                 LRESULT(0)
             }
@@ -328,10 +341,8 @@ mod win_taskbar {
                 } else {
                     &cfg.taskbar.dark_text_color
                 };
-                let text_color = parse_hex_colorref(
-                    text_hex,
-                    if use_light { 0x0011_1111 } else { 0x00F5_F5F5 },
-                );
+                let text_color =
+                    parse_hex_colorref(text_hex, if use_light { 0x0011_1111 } else { 0x00F5_F5F5 });
                 let bar_track = if use_light { 0x00CC_CCCC } else { 0x0040_4040 };
                 let bar_fill = if use_light { 0x00D7_7800 } else { 0x0079_C0FF };
 
@@ -397,7 +408,8 @@ mod win_taskbar {
                 // Column 2: CPU & Memory
                 if cfg.taskbar.show_cpu_memory && col_x < width {
                     let sys_w = 72;
-                    let cpu_line = format!("CPU {}", format_item_value(DisplayItem::Cpu, snap, cfg));
+                    let cpu_line =
+                        format!("CPU {}", format_item_value(DisplayItem::Cpu, snap, cfg));
                     let mem_line =
                         format!("MEM {}", format_item_value(DisplayItem::Memory, snap, cfg));
                     if cfg.taskbar.show_resource_graph {
@@ -454,10 +466,14 @@ mod win_taskbar {
                 // Column 3: GPU & Disk
                 if cfg.taskbar.show_gpu_disk && col_x < width {
                     let hw_w = 72;
-                    let gpu_line =
-                        format!("GPU {}", format_item_value(DisplayItem::GpuUsage, snap, cfg));
-                    let disk_line =
-                        format!("DSK {}", format_item_value(DisplayItem::HddUsage, snap, cfg));
+                    let gpu_line = format!(
+                        "GPU {}",
+                        format_item_value(DisplayItem::GpuUsage, snap, cfg)
+                    );
+                    let disk_line = format!(
+                        "DSK {}",
+                        format_item_value(DisplayItem::HddUsage, snap, cfg)
+                    );
                     draw_text(
                         dc,
                         font,

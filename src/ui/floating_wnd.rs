@@ -88,7 +88,12 @@ mod win_floating {
             .map_err(|e| AppError::Win32(format!("CreateWindowExW(floating): {e}")))?;
 
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), cfg.floating.opacity, LWA_ALPHA);
-            let _ = SetTimer(hwnd, TIMER_REFRESH_ID, cfg.general.refresh_interval_ms, None);
+            let _ = SetTimer(
+                hwnd,
+                TIMER_REFRESH_ID,
+                cfg.general.refresh_interval_ms,
+                None,
+            );
 
             if cfg.floating.visible {
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -138,7 +143,12 @@ mod win_floating {
                 height,
                 SWP_NOMOVE | SWP_NOACTIVATE,
             );
-            let _ = SetTimer(hwnd, TIMER_REFRESH_ID, cfg.general.refresh_interval_ms, None);
+            let _ = SetTimer(
+                hwnd,
+                TIMER_REFRESH_ID,
+                cfg.general.refresh_interval_ms,
+                None,
+            );
             let _ = ShowWindow(
                 hwnd,
                 if cfg.floating.visible {
@@ -192,15 +202,7 @@ mod win_floating {
             }
 
             if x != rect.left || y != rect.top {
-                let _ = SetWindowPos(
-                    hwnd,
-                    HWND_TOPMOST,
-                    x,
-                    y,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOACTIVATE,
-                );
+                let _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
             }
             Some((x, y))
         }

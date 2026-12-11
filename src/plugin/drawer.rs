@@ -6,9 +6,9 @@ mod win_drawer {
     use windows::Win32::Graphics::Gdi::{
         BITMAP, CreateCompatibleDC, CreatePen, CreateSolidBrush, DT_CENTER, DT_LEFT, DT_RIGHT,
         DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, FillRect,
-        GetObjectW, GetTextExtentPoint32W, HBITMAP, HDC, HFONT, IntersectClipRect, LineTo,
-        MoveToEx, NULL_BRUSH, PS_DOT, PS_SOLID, RoundRect, SRCCOPY, SelectObject, SetBkMode,
-        SetTextColor, StretchBlt, TRANSPARENT, GetStockObject,
+        GetObjectW, GetStockObject, GetTextExtentPoint32W, HBITMAP, HDC, HFONT, IntersectClipRect,
+        LineTo, MoveToEx, NULL_BRUSH, PS_DOT, PS_SOLID, RoundRect, SRCCOPY, SelectObject,
+        SetBkMode, SetTextColor, StretchBlt, TRANSPARENT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DrawIconEx, HICON};
 
