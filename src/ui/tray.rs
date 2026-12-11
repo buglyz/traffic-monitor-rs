@@ -16,12 +16,14 @@ mod win_tray {
     use crate::config::{AdapterSelection, SpeedUnit};
     use crate::monitor::format::{format_bytes, format_percent, format_speed};
     use crate::ui::{
-        CMD_ADAPTER_ALL, CMD_ADAPTER_AUTO, CMD_ADAPTER_BASE, CMD_EXIT, CMD_PLUGIN_CMD_BASE,
-        CMD_SHOW_HISTORY, CMD_SHOW_NET_INFO, CMD_SHOW_PLUGIN_DLG, CMD_SHOW_SETTINGS,
-        CMD_SHOW_SKIN_DLG, CMD_SKIN_BASE, CMD_TB_TOGGLE_COLORFUL, CMD_TB_TOGGLE_CPU_MEM,
-        CMD_TB_TOGGLE_EXTRA_TEMP, CMD_TB_TOGGLE_FREQ_TRAFFIC, CMD_TB_TOGGLE_GPU_DISK,
-        CMD_TB_TOGGLE_GRAPH, CMD_TB_TOGGLE_HORIZONTAL, CMD_TB_TOGGLE_LEFT_POS, CMD_TB_TOGGLE_NET,
-        CMD_TB_TOGGLE_TEMP, CMD_TOGGLE_ALWAYS_ON_TOP, CMD_TOGGLE_AUTO_START, CMD_TOGGLE_FLOATING,
+        CMD_ADAPTER_ALL, CMD_ADAPTER_AUTO, CMD_ADAPTER_BASE, CMD_EXIT, CMD_OPACITY_40,
+        CMD_OPACITY_60, CMD_OPACITY_80, CMD_OPACITY_100, CMD_PLUGIN_CMD_BASE, CMD_SHOW_HISTORY,
+        CMD_SHOW_NET_INFO, CMD_SHOW_PLUGIN_DLG, CMD_SHOW_SETTINGS, CMD_SHOW_SKIN_DLG,
+        CMD_SKIN_BASE, CMD_TB_TOGGLE_COLORFUL, CMD_TB_TOGGLE_CPU_MEM, CMD_TB_TOGGLE_EXTRA_TEMP,
+        CMD_TB_TOGGLE_FREQ_TRAFFIC, CMD_TB_TOGGLE_GPU_DISK, CMD_TB_TOGGLE_GRAPH,
+        CMD_TB_TOGGLE_HORIZONTAL, CMD_TB_TOGGLE_LEFT_POS, CMD_TB_TOGGLE_NET,
+        CMD_TB_TOGGLE_RIGHT_ALIGN, CMD_TB_TOGGLE_TEMP, CMD_TB_TOGGLE_TRANSPARENT,
+        CMD_TOGGLE_ALWAYS_ON_TOP, CMD_TOGGLE_AUTO_START, CMD_TOGGLE_FLOATING,
         CMD_TOGGLE_FULLSCREEN_HIDE, CMD_TOGGLE_LOCK_POS, CMD_TOGGLE_MORE_INFO,
         CMD_TOGGLE_PENETRATE, CMD_TOGGLE_SPEED_UNIT, CMD_TOGGLE_TASKBAR, WM_TRAY_ICON,
         dispatch_command, with_controller, with_controller_mut,
@@ -52,7 +54,7 @@ mod win_tray {
             let cpu = format_percent(snap.system.cpu_percent);
             let mem = format_percent(snap.system.memory_percent);
             let today = format_bytes(snap.traffic_summary.today.total_bytes());
-            let mut tip = format!("↑ {up}  ↓ {down}\nCPU {cpu}  内存 {mem}\n今日: {today}");
+            let mut tip = format!("↑: {up}  ↓: {down}\nCPU: {cpu}  内存: {mem}\n今日流量: {today}");
             let plugin_tips = ctrl.plugin_manager.collect_tooltips();
             if let Some(first) = plugin_tips.first() {
                 tip.push('\n');
@@ -105,7 +107,7 @@ mod win_tray {
         let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &nid) };
     }
 
-    /// Display the unified right-click context menu at the current cursor position.
+    /// Display the classic TrafficMonitor right-click context menu matching original `main.png`.
     pub fn show_context_menu(owner: HWND) {
         let snapshot = with_controller_mut(|ctrl| {
             ctrl.reload_skin_list();
@@ -131,7 +133,7 @@ mod win_tray {
                 let auto_flag = matches!(cfg.general.adapter, AdapterSelection::Auto);
                 let all_flag = matches!(cfg.general.adapter, AdapterSelection::All);
                 append_check(net_menu, CMD_ADAPTER_AUTO, "自动选择", auto_flag);
-                append_check(net_menu, CMD_ADAPTER_ALL, "全部连接 (汇总)", all_flag);
+                append_check(net_menu, CMD_ADAPTER_ALL, "选择全部", all_flag);
                 append_sep(net_menu);
                 for (idx, adapter) in adapters.iter().take(24).enumerate() {
                     let checked = matches!(
@@ -142,47 +144,58 @@ mod win_tray {
                     let label = format!("{} [{}]", adapter.alias, status);
                     append_check(net_menu, CMD_ADAPTER_BASE + idx as u32, &label, checked);
                 }
-                append_submenu(menu, net_menu, "选择网络连接");
+                append_submenu(menu, net_menu, "选择网络连接(&S)");
             }
 
-            if let Ok(skin_menu) = CreatePopupMenu() {
-                for (idx, skin_id) in skins.iter().take(32).enumerate() {
-                    let checked = cfg.floating.skin_name == *skin_id;
-                    append_check(skin_menu, CMD_SKIN_BASE + idx as u32, skin_id, checked);
-                }
-                append_sep(skin_menu);
-                append_item(skin_menu, CMD_SHOW_SKIN_DLG, "更多皮肤设置...");
-                append_submenu(menu, skin_menu, "更换皮肤");
-            }
-
-            if !plugin_cmds.is_empty()
-                && let Ok(cmd_menu) = CreatePopupMenu()
-            {
-                for (idx, cmd) in plugin_cmds.iter().take(48).enumerate() {
-                    let label = format!("[{}] {}", cmd.plugin_name, cmd.command_name);
-                    append_check(
-                        cmd_menu,
-                        CMD_PLUGIN_CMD_BASE + idx as u32,
-                        &label,
-                        cmd.checked,
-                    );
-                }
-                append_submenu(menu, cmd_menu, "插件命令");
-            }
-
+            append_item(menu, CMD_SHOW_NET_INFO, "连接详情(&I)");
             append_sep(menu);
+
             append_check(
                 menu,
-                CMD_TOGGLE_FLOATING,
-                "显示主窗口",
-                cfg.floating.visible,
+                CMD_TOGGLE_ALWAYS_ON_TOP,
+                "总是置顶(&T)",
+                cfg.floating.always_on_top,
+            );
+            append_check(
+                menu,
+                CMD_TOGGLE_PENETRATE,
+                "鼠标穿透(&M)",
+                cfg.floating.mouse_penetrate,
+            );
+            append_check(
+                menu,
+                CMD_TOGGLE_LOCK_POS,
+                "锁定窗口位置(&L)",
+                cfg.floating.lock_position,
+            );
+            append_check(
+                menu,
+                CMD_TOGGLE_MORE_INFO,
+                "显示更多信息(&C)",
+                cfg.floating.show_more_info,
             );
             append_check(
                 menu,
                 CMD_TOGGLE_TASKBAR,
-                "显示任务栏窗口",
+                "显示任务栏窗口(&W)",
                 cfg.taskbar.enabled,
             );
+            append_check(
+                menu,
+                CMD_TOGGLE_FLOATING,
+                "显示主窗口(&H)",
+                cfg.floating.visible,
+            );
+
+            if let Ok(op_menu) = CreatePopupMenu() {
+                let op = cfg.floating.opacity;
+                append_check(op_menu, CMD_OPACITY_100, "100%", op >= 240);
+                append_check(op_menu, CMD_OPACITY_80, "80%", (180..240).contains(&op));
+                append_check(op_menu, CMD_OPACITY_60, "60%", (130..180).contains(&op));
+                append_check(op_menu, CMD_OPACITY_40, "40%", op < 130);
+                append_submenu(menu, op_menu, "窗口不透明度(&P)");
+            }
+
             if let Ok(tb_menu) = CreatePopupMenu() {
                 append_check(
                     tb_menu,
@@ -193,13 +206,13 @@ mod win_tray {
                 append_check(
                     tb_menu,
                     CMD_TB_TOGGLE_CPU_MEM,
-                    "显示 CPU / 内存占用",
+                    "显示 CPU / 内存",
                     cfg.taskbar.show_cpu_memory,
                 );
                 append_check(
                     tb_menu,
                     CMD_TB_TOGGLE_GPU_DISK,
-                    "显示 GPU / 硬盘占用",
+                    "显示 GPU / 硬盘",
                     cfg.taskbar.show_gpu_disk,
                 );
                 append_check(
@@ -223,6 +236,18 @@ mod win_tray {
                 append_sep(tb_menu);
                 append_check(
                     tb_menu,
+                    CMD_TB_TOGGLE_TRANSPARENT,
+                    "背景透明 (原版风格)",
+                    cfg.taskbar.transparent_bg,
+                );
+                append_check(
+                    tb_menu,
+                    CMD_TB_TOGGLE_RIGHT_ALIGN,
+                    "数值右对齐",
+                    cfg.taskbar.value_right_align,
+                );
+                append_check(
+                    tb_menu,
                     CMD_TB_TOGGLE_GRAPH,
                     "显示资源占用进度条",
                     cfg.taskbar.show_resource_graph,
@@ -230,74 +255,75 @@ mod win_tray {
                 append_check(
                     tb_menu,
                     CMD_TB_TOGGLE_COLORFUL,
-                    "分项彩色显示",
+                    "指定每个项目的颜色",
                     cfg.taskbar.colorful_items,
                 );
                 append_check(
                     tb_menu,
                     CMD_TB_TOGGLE_HORIZONTAL,
-                    "单行横向排列",
+                    "水平排列",
                     cfg.taskbar.horizontal_arrange,
                 );
                 append_check(
                     tb_menu,
                     CMD_TB_TOGGLE_LEFT_POS,
-                    "靠任务栏左侧显示 (Win11 居中适用)",
+                    "任务栏窗口显示在左侧",
                     cfg.taskbar.position_on_left,
                 );
-                append_submenu(menu, tb_menu, "任务栏显示内容");
+                append_submenu(menu, tb_menu, "任务栏显示设置");
             }
-            append_check(
-                menu,
-                CMD_TOGGLE_MORE_INFO,
-                "主窗口显示更多信息",
-                cfg.floating.show_more_info,
-            );
-            append_sep(menu);
-            append_check(
-                menu,
-                CMD_TOGGLE_ALWAYS_ON_TOP,
-                "总是置顶",
-                cfg.floating.always_on_top,
-            );
-            append_check(
-                menu,
-                CMD_TOGGLE_PENETRATE,
-                "鼠标穿透",
-                cfg.floating.mouse_penetrate,
-            );
-            append_check(
-                menu,
-                CMD_TOGGLE_LOCK_POS,
-                "锁定窗口位置",
-                cfg.floating.lock_position,
-            );
-            append_check(
-                menu,
-                CMD_TOGGLE_FULLSCREEN_HIDE,
-                "全屏时隐藏主窗口",
-                cfg.floating.hide_on_fullscreen,
-            );
-
-            let unit_label = match cfg.general.speed_unit {
-                SpeedUnit::BytesPerSec => "网速单位: B/s (切换 b/s)",
-                SpeedUnit::BitsPerSec => "网速单位: b/s (切换 B/s)",
-            };
-            append_item(menu, CMD_TOGGLE_SPEED_UNIT, unit_label);
 
             append_sep(menu);
-            append_item(menu, CMD_SHOW_NET_INFO, "网络详细信息...");
-            append_item(menu, CMD_SHOW_HISTORY, "历史流量统计...");
-            append_item(menu, CMD_SHOW_PLUGIN_DLG, "插件管理...");
-            append_item(menu, CMD_SHOW_SETTINGS, "选项设置...");
-            append_check(
-                menu,
-                CMD_TOGGLE_AUTO_START,
-                "开机自动启动",
-                cfg.general.auto_start,
-            );
+
+            if let Ok(more_menu) = CreatePopupMenu() {
+                append_item(more_menu, CMD_SHOW_SKIN_DLG, "更换皮肤(&K)...");
+                if let Ok(quick_skin) = CreatePopupMenu() {
+                    for (idx, skin_id) in skins.iter().take(32).enumerate() {
+                        let checked = cfg.floating.skin_name == *skin_id;
+                        append_check(quick_skin, CMD_SKIN_BASE + idx as u32, skin_id, checked);
+                    }
+                    append_submenu(more_menu, quick_skin, "快速切换皮肤");
+                }
+                append_item(more_menu, CMD_SHOW_HISTORY, "历史流量统计(&T)...");
+                append_item(more_menu, CMD_SHOW_PLUGIN_DLG, "插件管理(&P)...");
+                if !plugin_cmds.is_empty()
+                    && let Ok(cmd_menu) = CreatePopupMenu()
+                {
+                    for (idx, cmd) in plugin_cmds.iter().take(48).enumerate() {
+                        let label = format!("[{}] {}", cmd.plugin_name, cmd.command_name);
+                        append_check(
+                            cmd_menu,
+                            CMD_PLUGIN_CMD_BASE + idx as u32,
+                            &label,
+                            cmd.checked,
+                        );
+                    }
+                    append_submenu(more_menu, cmd_menu, "插件命令");
+                }
+                append_sep(more_menu);
+                let unit_label = match cfg.general.speed_unit {
+                    SpeedUnit::BytesPerSec => "网速单位: B/s (点击切换 b/s)",
+                    SpeedUnit::BitsPerSec => "网速单位: b/s (点击切换 B/s)",
+                };
+                append_item(more_menu, CMD_TOGGLE_SPEED_UNIT, unit_label);
+                append_check(
+                    more_menu,
+                    CMD_TOGGLE_FULLSCREEN_HIDE,
+                    "有程序全屏运行时隐藏主窗口",
+                    cfg.floating.hide_on_fullscreen,
+                );
+                append_check(
+                    more_menu,
+                    CMD_TOGGLE_AUTO_START,
+                    "开机时自动运行",
+                    cfg.general.auto_start,
+                );
+                append_submenu(menu, more_menu, "其他功能(&E)");
+            }
+
+            append_item(menu, CMD_SHOW_SETTINGS, "选项(&O)...");
             append_sep(menu);
-            append_item(menu, CMD_EXIT, "退出");
+            append_item(menu, CMD_EXIT, "退出(&X)");
 
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);

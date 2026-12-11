@@ -273,6 +273,7 @@ impl Default for FloatingConfig {
 pub struct TaskbarConfig {
     pub enabled: bool,
     pub auto_adapt_theme: bool,
+    pub transparent_bg: bool,
     pub colorful_items: bool,
     pub horizontal_arrange: bool,
     pub value_right_align: bool,
@@ -300,9 +301,10 @@ impl Default for TaskbarConfig {
         Self {
             enabled: true,
             auto_adapt_theme: true,
-            colorful_items: true,
+            transparent_bg: true,
+            colorful_items: false,
             horizontal_arrange: false,
-            value_right_align: false,
+            value_right_align: true,
             position_on_left: false,
             show_resource_graph: true,
             show_net_speed: true,
@@ -313,12 +315,12 @@ impl Default for TaskbarConfig {
             show_freq_traffic: false,
             show_plugins: true,
             double_click_action: DoubleClickAction::HistoryTraffic,
-            font_name: "Segoe UI".to_owned(),
+            font_name: "Microsoft YaHei UI".to_owned(),
             font_size: 12,
-            opacity: 238,
+            opacity: 255,
             win11_right_margin_px: 196,
-            dark_text_color: "#F3F4F6".to_owned(),
-            light_text_color: "#111827".to_owned(),
+            dark_text_color: "#FFFFFF".to_owned(),
+            light_text_color: "#000000".to_owned(),
             items: vec![
                 TaskbarEntry::Builtin {
                     item: DisplayItem::Upload,

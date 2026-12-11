@@ -1,21 +1,21 @@
 #[cfg(windows)]
 mod win_floating {
-    use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         BeginPaint, DT_CENTER, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
-        EndPaint, GetMonitorInfoW, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTONEAREST,
-        MONITORINFO, MonitorFromWindow, PAINTSTRUCT,
+        EndPaint, GetMonitorInfoW, HFONT, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        PAINTSTRUCT,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
     use windows::Win32::UI::WindowsAndMessaging::{
         CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GWL_EXSTYLE,
-        GetClientRect, GetWindowLongW, GetWindowRect, HMENU, HWND_NOTOPMOST, HWND_TOPMOST,
-        IDC_ARROW, LWA_ALPHA, LoadCursorW, RegisterClassExW, SC_MOVE, SW_HIDE, SW_SHOWNOACTIVATE,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetLayeredWindowAttributes, SetTimer,
-        SetWindowLongW, SetWindowPos, ShowWindow, WM_DESTROY, WM_ERASEBKGND, WM_EXITSIZEMOVE,
-        WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PAINT, WM_RBUTTONUP, WM_SYSCOMMAND, WM_TIMER,
-        WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+        GetWindowLongW, GetWindowRect, HMENU, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, LoadCursorW,
+        RegisterClassExW, SC_MOVE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SendMessageW, SetTimer, SetWindowLongW, SetWindowPos, ShowWindow, WM_DESTROY,
+        WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PAINT, WM_RBUTTONUP,
+        WM_SYSCOMMAND, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT, WS_POPUP,
     };
     use windows::core::PCWSTR;
 
@@ -26,24 +26,26 @@ mod win_floating {
     use crate::plugin::PluginManager;
     use crate::plugin::drawer::GdiPluginDrawer;
     use crate::skin::{SkinAlignment, SkinTheme, XmlSkinLayout, parse_hex_colorref};
-    use crate::ui::render::{
-        DoubleBuffer, create_font, draw_mini_bar, draw_rounded_panel, draw_skin_bitmap, draw_text,
-    };
+    use crate::ui::render::{LayeredSurface, create_alpha_font};
     use crate::ui::{
         CMD_TOGGLE_FLOATING, TIMER_REFRESH_ID, WM_TRAY_ICON, dispatch_command,
         execute_double_click_action, on_refresh_tick, tray, with_controller, with_controller_mut,
     };
-    use crate::win32::to_wide;
+    use crate::win32::{get_window_dpi, to_wide};
 
     const CLASS_NAME: &str = "TrafficMonitorRSFloatingWnd";
     const HTCAPTION_DRAG: usize = 0x0002;
     const EDGE_SNAP_PX: i32 = 16;
 
+    fn scale_dpi(px_at_96: i32, dpi: i32) -> i32 {
+        ((px_at_96 * dpi.max(96)) + 48) / 96
+    }
+
     pub fn create(cfg: &AppConfig, skin: &SkinTheme) -> AppResult<HWND> {
         let class_wide = to_wide(CLASS_NAME);
         let title_wide = to_wide("TrafficMonitor-RS");
 
-        // SAFETY: Registers window class once and creates the layered popup window.
+        // SAFETY: Registers window class once and creates the per-pixel layered popup window.
         unsafe {
             let hmodule = GetModuleHandleW(PCWSTR::null())
                 .map_err(|e| AppError::Win32(format!("GetModuleHandleW: {e}")))?;
@@ -69,7 +71,7 @@ mod win_floating {
                 ex_style |= WS_EX_TRANSPARENT;
             }
 
-            let (width, height) = skin.active_dimensions(cfg.floating.show_more_info);
+            let (base_w, base_h) = skin.active_dimensions(cfg.floating.show_more_info);
 
             let hwnd = CreateWindowExW(
                 ex_style,
@@ -78,8 +80,8 @@ mod win_floating {
                 WS_POPUP,
                 cfg.floating.pos_x,
                 cfg.floating.pos_y,
-                width,
-                height,
+                base_w,
+                base_h,
                 HWND::default(),
                 HMENU::default(),
                 hinstance,
@@ -87,13 +89,16 @@ mod win_floating {
             )
             .map_err(|e| AppError::Win32(format!("CreateWindowExW(floating): {e}")))?;
 
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), cfg.floating.opacity, LWA_ALPHA);
-            let _ = SetTimer(
-                hwnd,
-                TIMER_REFRESH_ID,
-                cfg.general.refresh_interval_ms,
-                None,
-            );
+            let dpi = get_window_dpi(hwnd);
+            let w = scale_dpi(base_w, dpi);
+            let h = scale_dpi(base_h, dpi);
+            let z = if cfg.floating.always_on_top {
+                HWND_TOPMOST
+            } else {
+                HWND_NOTOPMOST
+            };
+            let _ = SetWindowPos(hwnd, z, 0, 0, w, h, SWP_NOMOVE | SWP_NOACTIVATE);
+            let _ = SetTimer(hwnd, TIMER_REFRESH_ID, cfg.general.refresh_interval_ms, None);
 
             if cfg.floating.visible {
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -116,8 +121,11 @@ mod win_floating {
         if hwnd.0.is_null() {
             return;
         }
-        let (width, height) = skin.active_dimensions(cfg.floating.show_more_info);
-        // SAFETY: Updates style flags, opacity, z-order, size, and refresh interval on valid hwnd.
+        let dpi = get_window_dpi(hwnd);
+        let (base_w, base_h) = skin.active_dimensions(cfg.floating.show_more_info);
+        let width = scale_dpi(base_w, dpi);
+        let height = scale_dpi(base_h, dpi);
+        // SAFETY: Updates style flags, z-order, size, and refresh interval on valid hwnd.
         unsafe {
             let mut ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
             ex |= WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0;
@@ -128,7 +136,6 @@ mod win_floating {
             }
             SetWindowLongW(hwnd, GWL_EXSTYLE, ex as i32);
 
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), cfg.floating.opacity, LWA_ALPHA);
             let z_order = if cfg.floating.always_on_top {
                 HWND_TOPMOST
             } else {
@@ -143,12 +150,7 @@ mod win_floating {
                 height,
                 SWP_NOMOVE | SWP_NOACTIVATE,
             );
-            let _ = SetTimer(
-                hwnd,
-                TIMER_REFRESH_ID,
-                cfg.general.refresh_interval_ms,
-                None,
-            );
+            let _ = SetTimer(hwnd, TIMER_REFRESH_ID, cfg.general.refresh_interval_ms, None);
             let _ = ShowWindow(
                 hwnd,
                 if cfg.floating.visible {
@@ -157,7 +159,9 @@ mod win_floating {
                     SW_HIDE
                 },
             );
-            let _ = InvalidateRect(hwnd, None, false);
+        }
+        if cfg.floating.visible {
+            render_floating(hwnd);
         }
     }
 
@@ -165,10 +169,7 @@ mod win_floating {
         if hwnd.0.is_null() {
             return;
         }
-        // SAFETY: Requests repaint of client area without background flicker.
-        unsafe {
-            let _ = InvalidateRect(hwnd, None, false);
-        }
+        render_floating(hwnd);
     }
 
     fn snap_window_to_edges(hwnd: HWND) -> Option<(i32, i32)> {
@@ -202,7 +203,15 @@ mod win_floating {
             }
 
             if x != rect.left || y != rect.top {
-                let _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    x,
+                    y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
             Some((x, y))
         }
@@ -231,7 +240,13 @@ mod win_floating {
                 LRESULT(0)
             }
             WM_PAINT => {
-                paint_floating(hwnd);
+                let mut ps = PAINTSTRUCT::default();
+                // SAFETY: Validates paint region for layered window.
+                unsafe {
+                    let _ = BeginPaint(hwnd, &mut ps);
+                    let _ = EndPaint(hwnd, &ps);
+                }
+                render_floating(hwnd);
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
@@ -298,73 +313,88 @@ mod win_floating {
         }
     }
 
-    fn paint_floating(hwnd: HWND) {
-        let mut ps = PAINTSTRUCT::default();
-        // SAFETY: `BeginPaint` is paired with `EndPaint` below.
-        let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-        let mut rect = RECT::default();
-        // SAFETY: Reads current client rect.
-        let _ = unsafe { GetClientRect(hwnd, &mut rect) };
-        let width = rect.right - rect.left;
-        let height = rect.bottom - rect.top;
+    fn render_floating(hwnd: HWND) {
+        if hwnd.0.is_null() {
+            return;
+        }
+        let dpi = get_window_dpi(hwnd);
 
         with_controller(|ctrl| {
             let cfg = &ctrl.config;
             let skin = &ctrl.skin;
             let snap = &ctrl.monitor.latest;
 
-            if let Some(buf) = DoubleBuffer::new(hdc, width, height) {
-                let dc = buf.dc();
-                let bg = parse_hex_colorref(&skin.background_color, 0x0029_231F);
-                let border = parse_hex_colorref(&skin.border_color, 0x004A_403A);
-                let text_col = parse_hex_colorref(&skin.text_color, 0x00F3_EDE6);
+            let (base_w, base_h) = skin.active_dimensions(cfg.floating.show_more_info);
+            let width = scale_dpi(base_w, dpi);
+            let height = scale_dpi(base_h, dpi);
 
-                if let Some(bmp) = skin.active_background(cfg.floating.show_more_info) {
-                    draw_skin_bitmap(dc, bmp, width, height);
-                } else {
-                    draw_rounded_panel(dc, width, height, skin.corner_radius, bg, border);
-                }
+            let Some(mut surface) = LayeredSurface::new(width, height) else {
+                return;
+            };
+            surface.clear_transparent(false);
 
-                ctrl.plugin_manager
-                    .notify_draw_colors(text_col, text_col, false);
+            let bg_top = parse_hex_colorref(&skin.background_color, 0x00EB_FCF3);
+            let bg_bot = parse_hex_colorref(&skin.background_bottom_color, bg_top);
+            let border = parse_hex_colorref(&skin.border_color, 0x0066_C989);
+            let text_col = parse_hex_colorref(&skin.text_color, 0x0020_5E1B);
 
-                let font = create_font(&skin.font_name, skin.font_size, true);
-                let small_font = create_font(&skin.font_name, (skin.font_size - 1).max(10), false);
+            if let Some(bmp) = skin.active_background(cfg.floating.show_more_info) {
+                surface.draw_skin_image(bmp, 255);
+            } else {
+                let rad = scale_dpi(skin.corner_radius, dpi) as f32;
+                surface.fill_rounded_gradient(rad, bg_top, bg_bot, border, 255);
+            }
 
-                if let Some(ref xml) = skin.xml_layout {
-                    paint_xml_layout(dc, font, xml, cfg, skin, snap, &ctrl.plugin_manager);
-                } else {
-                    paint_builtin_layout(
-                        dc,
-                        font,
-                        small_font,
-                        width,
-                        height,
-                        cfg,
-                        skin,
-                        snap,
-                        &ctrl.plugin_manager,
-                    );
-                }
+            ctrl.plugin_manager
+                .notify_draw_colors(text_col, text_col, false);
 
-                // SAFETY: Destroy fonts created specifically for this paint pass.
-                unsafe {
-                    let _ = DeleteObject(font);
-                    let _ = DeleteObject(small_font);
-                }
+            let font_px = scale_dpi(skin.font_size, dpi);
+            let small_px = scale_dpi((skin.font_size - 1).max(11), dpi);
+            let font = create_alpha_font(&skin.font_name, font_px, false);
+            let small_font = create_alpha_font(&skin.font_name, small_px, false);
+
+            if let Some(ref xml) = skin.xml_layout {
+                paint_xml_layout(
+                    &mut surface,
+                    font,
+                    xml,
+                    dpi,
+                    cfg,
+                    skin,
+                    snap,
+                    &ctrl.plugin_manager,
+                );
+            } else {
+                paint_classic_layout(
+                    &mut surface,
+                    font,
+                    small_font,
+                    width,
+                    height,
+                    dpi,
+                    cfg,
+                    skin,
+                    snap,
+                    &ctrl.plugin_manager,
+                );
+            }
+
+            surface.commit_to_window(hwnd, cfg.floating.opacity);
+
+            // SAFETY: Destroy GDI fonts created for this frame.
+            unsafe {
+                let _ = DeleteObject(font);
+                let _ = DeleteObject(small_font);
             }
         });
-
-        // SAFETY: Pairs with `BeginPaint` above.
-        unsafe {
-            let _ = EndPaint(hwnd, &ps);
-        }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn paint_xml_layout(
-        dc: HDC,
+        surface: &mut LayeredSurface,
         font: HFONT,
         xml: &XmlSkinLayout,
+        dpi: i32,
         cfg: &AppConfig,
         skin: &SkinTheme,
         snap: &MonitorSnapshot,
@@ -375,7 +405,7 @@ mod win_floating {
         } else {
             &xml.layout_s
         };
-        let default_color = parse_hex_colorref(&skin.text_color, 0x00FF_FFFF);
+        let default_color = parse_hex_colorref(&skin.text_color, 0x0020_5E1B);
 
         for (idx, (node_name, item_rect)) in layout.items.iter().enumerate() {
             if !item_rect.show || item_rect.width <= 0 {
@@ -386,34 +416,32 @@ mod win_floating {
             } else {
                 xml.item_colors.first().copied().unwrap_or(default_color)
             };
+            let x = scale_dpi(item_rect.x, dpi);
+            let y = scale_dpi(item_rect.y, dpi);
+            let w = scale_dpi(item_rect.width, dpi);
+            let h = scale_dpi(xml.text_height, dpi);
             let draw_rect = RECT {
-                left: item_rect.x,
-                top: item_rect.y,
-                right: item_rect.x + item_rect.width,
-                bottom: item_rect.y + xml.text_height,
+                left: x,
+                top: y,
+                right: x + w,
+                bottom: y + h,
             };
 
             if let Some(plugin_id) = xml.plugin_map.get(node_name)
                 && let Some(p_item) = plugins.find_item_by_id(plugin_id)
             {
                 if p_item.is_custom_draw() {
+                    let dc = surface.dc();
                     let mut drawer = GdiPluginDrawer::new(dc, font);
-                    p_item.draw_custom(
-                        dc.0,
-                        Some(drawer.as_raw_ptr()),
-                        item_rect.x,
-                        item_rect.y,
-                        item_rect.width,
-                        xml.text_height,
-                        true,
-                    );
+                    p_item.draw_custom(dc.0, Some(drawer.as_raw_ptr()), x, y, w, h, true);
+                    surface.fixup_plugin_region_alpha(draw_rect);
                 } else {
                     let text = if xml.no_label {
                         p_item.value_text()
                     } else {
-                        format!("{} {}", p_item.label_text(), p_item.value_text())
+                        format!("{}: {}", p_item.label_text(), p_item.value_text())
                     };
-                    draw_aligned_text(dc, font, &text, draw_rect, color, item_rect.align);
+                    draw_aligned_text(surface, font, &text, draw_rect, color, item_rect.align);
                 }
                 continue;
             }
@@ -429,41 +457,58 @@ mod win_floating {
             let text = if xml.no_label {
                 val
             } else {
-                format!("{} {val}", cfg.label_for(builtin))
+                format!("{}: {val}", classic_floating_label(builtin))
             };
-            draw_aligned_text(dc, font, &text, draw_rect, color, item_rect.align);
+            draw_aligned_text(surface, font, &text, draw_rect, color, item_rect.align);
         }
     }
 
+    fn classic_floating_label(item: DisplayItem) -> &'static str {
+        match item {
+            DisplayItem::Upload => "上传",
+            DisplayItem::Download => "下载",
+            DisplayItem::TotalSpeed => "总速",
+            DisplayItem::TodayTraffic => "今日",
+            DisplayItem::Cpu => "CPU",
+            DisplayItem::Memory => "内存",
+            DisplayItem::GpuUsage => "GPU",
+            DisplayItem::HddUsage => "硬盘",
+            DisplayItem::CpuFreq => "主频",
+            DisplayItem::CpuTemp => "CPU温度",
+            DisplayItem::GpuTemp => "GPU温度",
+            DisplayItem::HddTemp => "硬盘温度",
+            DisplayItem::MainBoardTemp => "主板温度",
+        }
+    }
+
+    /// Classic TrafficMonitor floating layout matching original `main.png` aesthetics.
     #[allow(clippy::too_many_arguments)]
-    fn paint_builtin_layout(
-        dc: HDC,
+    fn paint_classic_layout(
+        surface: &mut LayeredSurface,
         font: HFONT,
         small_font: HFONT,
         width: i32,
         height: i32,
+        dpi: i32,
         cfg: &AppConfig,
         skin: &SkinTheme,
         snap: &MonitorSnapshot,
         plugins: &PluginManager,
     ) {
-        let border = parse_hex_colorref(&skin.border_color, 0x004A_403A);
-        let up_col = parse_hex_colorref(&skin.up_color, 0x0087_E77E);
-        let down_col = parse_hex_colorref(&skin.down_color, 0x00FF_C079);
-        let cpu_col = parse_hex_colorref(&skin.cpu_color, 0x0057_A6FF);
-        let mem_col = parse_hex_colorref(&skin.memory_color, 0x00FF_A8D2);
-        let gpu_col = parse_hex_colorref(&skin.gpu_color, 0x0072_7BFF);
-        let disk_col = parse_hex_colorref(&skin.disk_color, 0x00FF_D6A5);
-        let text_col = parse_hex_colorref(&skin.text_color, 0x00F3_EDE6);
+        let up_col = parse_hex_colorref(&skin.up_color, 0x0020_5E1B);
+        let down_col = parse_hex_colorref(&skin.down_color, 0x0020_5E1B);
+        let cpu_col = parse_hex_colorref(&skin.cpu_color, 0x0032_7D2E);
+        let mem_col = parse_hex_colorref(&skin.memory_color, 0x0032_7D2E);
+        let gpu_col = parse_hex_colorref(&skin.gpu_color, 0x001E_6933);
+        let disk_col = parse_hex_colorref(&skin.disk_color, 0x001E_6933);
+        let text_col = parse_hex_colorref(&skin.text_color, 0x0020_5E1B);
 
         let up_text = format!(
-            "{} {}",
-            cfg.label_for(DisplayItem::Upload),
+            "上传: {}",
             format_item_value(DisplayItem::Upload, snap, cfg)
         );
         let down_text = format!(
-            "{} {}",
-            cfg.label_for(DisplayItem::Download),
+            "下载: {}",
             format_item_value(DisplayItem::Download, snap, cfg)
         );
         let (first_net, first_col, second_net, second_col) = if cfg.general.swap_up_down {
@@ -472,169 +517,197 @@ mod win_floating {
             (&up_text, up_col, &down_text, down_col)
         };
 
-        let pad = 10;
+        let pad = scale_dpi(10, dpi);
         let half_w = width / 2;
+        let row_h = scale_dpi(19, dpi);
         let left_flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE;
-        let right_flags = DT_RIGHT | DT_VCENTER | DT_SINGLELINE;
 
-        draw_text(
-            dc,
-            font,
-            first_net,
-            RECT {
-                left: pad,
-                top: 6,
-                right: half_w - 2,
-                bottom: 24,
-            },
-            first_col,
-            left_flags,
-        );
-        draw_text(
-            dc,
-            font,
-            second_net,
-            RECT {
-                left: half_w + 2,
-                top: 6,
-                right: width - pad,
-                bottom: 24,
-            },
-            second_col,
-            right_flags,
-        );
+        if cfg.floating.show_more_info && height >= scale_dpi(72, dpi) {
+            let y0 = scale_dpi(5, dpi);
+            let y1 = y0 + row_h;
+            let y2 = y1 + row_h;
+            let y3 = y2 + row_h;
 
-        let cpu_text = format!(
-            "{} {}",
-            cfg.label_for(DisplayItem::Cpu),
-            format_item_value(DisplayItem::Cpu, snap, cfg)
-        );
-        let mem_text = format!(
-            "{} {}",
-            cfg.label_for(DisplayItem::Memory),
-            format_item_value(DisplayItem::Memory, snap, cfg)
-        );
-        draw_text(
-            dc,
-            small_font,
-            &cpu_text,
-            RECT {
-                left: pad,
-                top: 26,
-                right: half_w - 2,
-                bottom: 43,
-            },
-            cpu_col,
-            left_flags,
-        );
-        draw_text(
-            dc,
-            small_font,
-            &mem_text,
-            RECT {
-                left: half_w + 2,
-                top: 26,
-                right: width - pad,
-                bottom: 43,
-            },
-            mem_col,
-            right_flags,
-        );
-
-        if cfg.floating.show_more_info && height >= 80 {
-            let bar_w = half_w - pad - 4;
-            draw_mini_bar(
-                dc,
-                pad,
-                45,
-                bar_w,
-                3,
-                snap.system.cpu_percent,
-                border,
-                cpu_col,
+            surface.draw_text_alpha(
+                font,
+                first_net,
+                RECT {
+                    left: pad,
+                    top: y0,
+                    right: half_w - 2,
+                    bottom: y0 + row_h,
+                },
+                first_col,
+                left_flags,
             );
-            draw_mini_bar(
-                dc,
-                half_w + 4,
-                45,
-                bar_w,
-                3,
-                snap.system.memory_percent,
-                border,
+            surface.draw_text_alpha(
+                font,
+                second_net,
+                RECT {
+                    left: half_w + 2,
+                    top: y0,
+                    right: width - pad,
+                    bottom: y0 + row_h,
+                },
+                second_col,
+                left_flags,
+            );
+
+            let cpu_text = format!("CPU: {}", format_item_value(DisplayItem::Cpu, snap, cfg));
+            let mem_text = format!(
+                "内存: {}",
+                format_item_value(DisplayItem::Memory, snap, cfg)
+            );
+            surface.draw_text_alpha(
+                font,
+                &cpu_text,
+                RECT {
+                    left: pad,
+                    top: y1,
+                    right: half_w - 2,
+                    bottom: y1 + row_h,
+                },
+                cpu_col,
+                left_flags,
+            );
+            surface.draw_text_alpha(
+                font,
+                &mem_text,
+                RECT {
+                    left: half_w + 2,
+                    top: y1,
+                    right: width - pad,
+                    bottom: y1 + row_h,
+                },
                 mem_col,
+                left_flags,
             );
 
             let gpu_text = format!(
-                "GPU {} {}",
+                "GPU: {}  {}",
                 format_item_value(DisplayItem::GpuUsage, snap, cfg),
                 format_temp(snap.temperatures.gpu_c, cfg.general.temperature_unit)
             );
             let disk_text = format!(
-                "磁盘 {} {}",
+                "硬盘: {}  {}",
                 format_item_value(DisplayItem::HddUsage, snap, cfg),
                 format_temp(snap.temperatures.cpu_c, cfg.general.temperature_unit)
             );
-            draw_text(
-                dc,
+            surface.draw_text_alpha(
                 small_font,
                 &gpu_text,
                 RECT {
                     left: pad,
-                    top: 52,
+                    top: y2,
                     right: half_w + 4,
-                    bottom: 68,
+                    bottom: y2 + row_h,
                 },
                 gpu_col,
                 left_flags,
             );
-            draw_text(
-                dc,
+            surface.draw_text_alpha(
                 small_font,
                 &disk_text,
                 RECT {
-                    left: half_w + 6,
-                    top: 52,
+                    left: half_w + 4,
+                    top: y2,
                     right: width - pad,
-                    bottom: 68,
+                    bottom: y2 + row_h,
                 },
                 disk_col,
-                right_flags,
+                left_flags,
             );
 
             let footer = if let Some(first_plugin) = plugins.items.first()
                 && !first_plugin.is_custom_draw()
             {
                 format!(
-                    "{} {} | 今日 {}",
+                    "{}: {} | 今日: {}",
                     first_plugin.label_text(),
                     first_plugin.value_text(),
                     format_item_value(DisplayItem::TodayTraffic, snap, cfg)
                 )
             } else {
                 format!(
-                    "频率 {} | 今日 {}",
+                    "主频: {} | 今日: {}",
                     format_freq_mhz(snap.hardware.cpu_freq_mhz),
                     format_item_value(DisplayItem::TodayTraffic, snap, cfg)
                 )
             };
-            draw_text(
-                dc,
+            surface.draw_text_alpha(
                 small_font,
                 &footer,
                 RECT {
                     left: pad,
-                    top: 72,
+                    top: y3,
                     right: width - pad,
-                    bottom: height - 4,
+                    bottom: height - scale_dpi(3, dpi),
                 },
                 text_col,
+                left_flags,
+            );
+        } else {
+            // Compact original 1-row or 2-row floating bar (`上传 / 下载` + `CPU / 内存`)
+            let y0 = scale_dpi(3, dpi);
+            let y1 = height / 2;
+            surface.draw_text_alpha(
+                font,
+                first_net,
+                RECT {
+                    left: pad,
+                    top: y0,
+                    right: half_w - 2,
+                    bottom: y1,
+                },
+                first_col,
+                left_flags,
+            );
+            surface.draw_text_alpha(
+                font,
+                second_net,
+                RECT {
+                    left: half_w + 2,
+                    top: y0,
+                    right: width - pad,
+                    bottom: y1,
+                },
+                second_col,
+                left_flags,
+            );
+            let cpu_text = format!("CPU: {}", format_item_value(DisplayItem::Cpu, snap, cfg));
+            let mem_text = format!(
+                "内存: {}",
+                format_item_value(DisplayItem::Memory, snap, cfg)
+            );
+            surface.draw_text_alpha(
+                font,
+                &cpu_text,
+                RECT {
+                    left: pad,
+                    top: y1,
+                    right: half_w - 2,
+                    bottom: height - scale_dpi(3, dpi),
+                },
+                cpu_col,
+                left_flags,
+            );
+            surface.draw_text_alpha(
+                font,
+                &mem_text,
+                RECT {
+                    left: half_w + 2,
+                    top: y1,
+                    right: width - pad,
+                    bottom: height - scale_dpi(3, dpi),
+                },
+                mem_col,
                 left_flags,
             );
         }
     }
 
     fn draw_aligned_text(
-        dc: HDC,
+        surface: &mut LayeredSurface,
         font: HFONT,
         text: &str,
         rect: RECT,
@@ -646,7 +719,7 @@ mod win_floating {
             SkinAlignment::Center => DT_CENTER | DT_VCENTER | DT_SINGLELINE,
             SkinAlignment::Left | SkinAlignment::Side => DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         };
-        draw_text(dc, font, text, rect, color, flags);
+        surface.draw_text_alpha(font, text, rect, color, flags);
     }
 }
 

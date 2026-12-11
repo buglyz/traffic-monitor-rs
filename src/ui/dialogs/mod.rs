@@ -11,8 +11,10 @@ pub use settings_dialog::show_settings_dialog;
 
 #[cfg(windows)]
 pub(crate) mod helpers {
+    use std::cell::Cell;
+
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-    use windows::Win32::Graphics::Gdi::{DEFAULT_GUI_FONT, GetStockObject, HGDIOBJ};
+    use windows::Win32::Graphics::Gdi::HFONT;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -21,7 +23,24 @@ pub(crate) mod helpers {
     };
     use windows::core::PCWSTR;
 
+    use crate::ui::render::create_font;
     use crate::win32::to_wide;
+
+    thread_local! {
+        static DIALOG_UI_FONT: Cell<HFONT> = Cell::new(HFONT::default());
+    }
+
+    pub fn ui_font() -> HFONT {
+        DIALOG_UI_FONT.with(|cell| {
+            let existing = cell.get();
+            if !existing.0.is_null() {
+                return existing;
+            }
+            let created = create_font("Microsoft YaHei UI", 14, false);
+            cell.set(created);
+            created
+        })
+    }
 
     pub fn current_hinstance() -> HINSTANCE {
         // SAFETY: Queries current module handle.
@@ -64,7 +83,7 @@ pub(crate) mod helpers {
         let txt = to_wide(text);
         let hinstance = current_hinstance();
 
-        // SAFETY: Creates a standard Win32 child control and applies default system UI font.
+        // SAFETY: Creates a standard Win32 child control and applies crisp Microsoft YaHei UI font.
         let hwnd = unsafe {
             CreateWindowExW(
                 ex_style,
@@ -84,9 +103,9 @@ pub(crate) mod helpers {
         .unwrap_or_default();
 
         if !hwnd.0.is_null() {
-            // SAFETY: Applies stock GUI font to child control.
+            let font = ui_font();
+            // SAFETY: Applies cached Microsoft YaHei UI font to child control.
             unsafe {
-                let font: HGDIOBJ = GetStockObject(DEFAULT_GUI_FONT);
                 let _ = SendMessageW(hwnd, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
             }
         }

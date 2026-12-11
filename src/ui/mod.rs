@@ -53,6 +53,12 @@ mod controller {
     pub const CMD_TB_TOGGLE_HORIZONTAL: u32 = 2027;
     pub const CMD_TB_TOGGLE_COLORFUL: u32 = 2028;
     pub const CMD_TB_TOGGLE_LEFT_POS: u32 = 2029;
+    pub const CMD_TB_TOGGLE_TRANSPARENT: u32 = 2030;
+    pub const CMD_TB_TOGGLE_RIGHT_ALIGN: u32 = 2031;
+    pub const CMD_OPACITY_100: u32 = 2040;
+    pub const CMD_OPACITY_80: u32 = 2041;
+    pub const CMD_OPACITY_60: u32 = 2042;
+    pub const CMD_OPACITY_40: u32 = 2043;
     pub const CMD_EXIT: u32 = 2099;
 
     pub const CMD_ADAPTER_AUTO: u32 = 2100;
@@ -415,6 +421,33 @@ mod controller {
             CMD_TB_TOGGLE_LEFT_POS => {
                 with_controller_mut(|ctrl| {
                     ctrl.config.taskbar.position_on_left = !ctrl.config.taskbar.position_on_left;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_TRANSPARENT => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.transparent_bg = !ctrl.config.taskbar.transparent_bg;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_TB_TOGGLE_RIGHT_ALIGN => {
+                with_controller_mut(|ctrl| {
+                    ctrl.config.taskbar.value_right_align = !ctrl.config.taskbar.value_right_align;
+                    ctrl.save_config();
+                });
+                apply_settings_to_windows();
+            }
+            CMD_OPACITY_100 | CMD_OPACITY_80 | CMD_OPACITY_60 | CMD_OPACITY_40 => {
+                let alpha = match cmd_id {
+                    CMD_OPACITY_100 => 255,
+                    CMD_OPACITY_80 => 204,
+                    CMD_OPACITY_60 => 153,
+                    _ => 102,
+                };
+                with_controller_mut(|ctrl| {
+                    ctrl.config.floating.opacity = alpha;
                     ctrl.save_config();
                 });
                 apply_settings_to_windows();

@@ -9,8 +9,22 @@ mod ui;
 mod win32;
 
 fn main() -> anyhow::Result<()> {
+    install_panic_hook();
     init_tracing();
     run_platform()
+}
+
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let log_path = config::AppConfig::data_dir().join("crash.log");
+        let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        let msg = format!("[{ts}] panic: {info}\r\n");
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, msg.as_bytes()));
+    }));
 }
 
 fn init_tracing() {
@@ -57,7 +71,13 @@ fn run_platform() -> anyhow::Result<()> {
     init_controller(controller);
 
     let floating_hwnd = floating_wnd::create(&cfg, &skin)?;
-    let taskbar_hwnd = taskbar_wnd::create(&cfg).unwrap_or_default();
+    let taskbar_hwnd = match taskbar_wnd::create(&cfg) {
+        Ok(h) => h,
+        Err(err) => {
+            tracing::error!("taskbar window creation failed: {err}");
+            HWND::default()
+        }
+    };
 
     with_controller_mut(|ctrl| {
         ctrl.floating_hwnd = floating_hwnd;

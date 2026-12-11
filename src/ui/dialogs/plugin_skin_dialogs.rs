@@ -1,24 +1,30 @@
 #[cfg(windows)]
 mod win_plugin_skin_dialogs {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::fmt::Write as _;
 
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{COLOR_BTNFACE, HBRUSH};
+    use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        BeginPaint, COLOR_WINDOW, CreateSolidBrush, DT_LEFT, DT_SINGLELINE, DT_VCENTER,
+        DeleteObject, EndPaint, FillRect, HBRUSH, InvalidateRect, PAINTSTRUCT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW,
-        DestroyWindow, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetDlgItem, HMENU, IDC_ARROW,
-        LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LBN_SELCHANGE, LBS_NOTIFY,
-        LoadCursorW, RegisterClassExW, SW_SHOW, SendMessageW, SetForegroundWindow, SetWindowTextW,
-        ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_DESTROY, WNDCLASSEXW,
-        WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
-        WS_VSCROLL,
+        BS_GROUPBOX, BS_PUSHBUTTON, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
+        DefWindowProcW, DestroyWindow, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetClientRect,
+        GetDlgItem, HMENU, IDC_ARROW, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL,
+        LBN_SELCHANGE, LBS_NOTIFY, LoadCursorW, RegisterClassExW, SW_SHOW, SendMessageW,
+        SetForegroundWindow, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+        WM_COMMAND, WM_DESTROY, WM_PAINT, WNDCLASSEXW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_EX_CLIENTEDGE, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE, WS_VSCROLL,
     };
     use windows::core::PCWSTR;
 
-    use crate::skin::SkinTheme;
+    use crate::skin::{SkinTheme, parse_hex_colorref};
     use crate::ui::dialogs::helpers::{
         create_child_control, current_hinstance, open_folder_in_explorer,
+    };
+    use crate::ui::render::{
+        DoubleBuffer, create_font, draw_rounded_panel, draw_skin_bitmap, draw_text,
     };
     use crate::ui::{
         apply_settings_to_windows, on_refresh_tick, tray, with_controller, with_controller_mut,
@@ -27,6 +33,7 @@ mod win_plugin_skin_dialogs {
 
     const PLUGIN_CLASS: &str = "TrafficMonitorRSPluginMgrDlg";
     const SKIN_CLASS: &str = "TrafficMonitorRSSkinDlg";
+    const SKIN_PREVIEW_CLASS: &str = "TrafficMonitorRSSkinPreview";
 
     const ID_LIST: usize = 5001;
     const ID_DETAIL: usize = 5002;
@@ -34,10 +41,13 @@ mod win_plugin_skin_dialogs {
     const ID_BTN_SECONDARY: usize = 5004;
     const ID_BTN_FOLDER: usize = 5005;
     const ID_BTN_CLOSE: usize = 5006;
+    const ID_SKIN_PREVIEW: usize = 5007;
+    const ID_SKIN_AUTHOR: usize = 5008;
 
     thread_local! {
         static PLUGIN_DLG_HWND: Cell<HWND> = Cell::new(HWND::default());
         static SKIN_DLG_HWND: Cell<HWND> = Cell::new(HWND::default());
+        static PREVIEW_SKIN: RefCell<Option<SkinTheme>> = const { RefCell::new(None) };
     }
 
     /// Show the native TrafficMonitor C++ DLL plugin manager dialog.
@@ -68,7 +78,7 @@ mod win_plugin_skin_dialogs {
                 hInstance: hinstance,
                 hIcon: icon,
                 hCursor: cursor,
-                hbrBackground: HBRUSH((COLOR_BTNFACE.0 as usize + 1) as *mut std::ffi::c_void),
+                hbrBackground: HBRUSH((COLOR_WINDOW.0 as usize + 1) as *mut std::ffi::c_void),
                 lpszClassName: PCWSTR(cls.as_ptr()),
                 ..Default::default()
             };
@@ -121,54 +131,10 @@ mod win_plugin_skin_dialogs {
             );
 
             let btn = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(
-                hwnd,
-                "BUTTON",
-                "插件选项...",
-                btn,
-                WINDOW_EX_STYLE(0),
-                12,
-                320,
-                96,
-                28,
-                ID_BTN_PRIMARY,
-            );
-            let _ = create_child_control(
-                hwnd,
-                "BUTTON",
-                "启用 / 禁用",
-                btn,
-                WINDOW_EX_STYLE(0),
-                116,
-                320,
-                96,
-                28,
-                ID_BTN_SECONDARY,
-            );
-            let _ = create_child_control(
-                hwnd,
-                "BUTTON",
-                "打开 plugins 目录",
-                btn,
-                WINDOW_EX_STYLE(0),
-                220,
-                320,
-                126,
-                28,
-                ID_BTN_FOLDER,
-            );
-            let _ = create_child_control(
-                hwnd,
-                "BUTTON",
-                "关闭",
-                btn,
-                WINDOW_EX_STYLE(0),
-                450,
-                320,
-                84,
-                28,
-                ID_BTN_CLOSE,
-            );
+            let _ = create_child_control(hwnd, "BUTTON", "插件选项...", btn, WINDOW_EX_STYLE(0), 12, 320, 96, 28, ID_BTN_PRIMARY);
+            let _ = create_child_control(hwnd, "BUTTON", "启用 / 禁用", btn, WINDOW_EX_STYLE(0), 116, 320, 96, 28, ID_BTN_SECONDARY);
+            let _ = create_child_control(hwnd, "BUTTON", "打开 plugins 目录", btn, WINDOW_EX_STYLE(0), 220, 320, 126, 28, ID_BTN_FOLDER);
+            let _ = create_child_control(hwnd, "BUTTON", "关闭", btn, WINDOW_EX_STYLE(0), 450, 320, 84, 28, ID_BTN_CLOSE);
 
             PLUGIN_DLG_HWND.with(|cell| cell.set(hwnd));
             populate_plugin_list(hwnd);
@@ -176,7 +142,7 @@ mod win_plugin_skin_dialogs {
         }
     }
 
-    /// Show the skin selector dialog supporting `skin.xml` and `skin.toml`.
+    /// Show the skin selector with live compact + extended preview (matches `selecte_skin.png`).
     pub fn show_skin_dialog() {
         let existing = SKIN_DLG_HWND.with(Cell::get);
         if !existing.0.is_null() {
@@ -190,11 +156,12 @@ mod win_plugin_skin_dialogs {
         }
 
         let cls = to_wide(SKIN_CLASS);
-        let title = to_wide("更换皮肤 (支持原版 skin.xml 与 skin.toml)");
+        let prev_cls = to_wide(SKIN_PREVIEW_CLASS);
+        let title = to_wide("更换皮肤");
         let hinstance = current_hinstance();
         let icon = with_controller(|c| c.app_icon).unwrap_or_default();
 
-        // SAFETY: Registers window class and constructs skin selector controls.
+        // SAFETY: Registers skin dialog & live preview canvas classes and constructs UI.
         unsafe {
             let cursor = LoadCursorW(HINSTANCE::default(), IDC_ARROW).unwrap_or_default();
             let wc = WNDCLASSEXW {
@@ -204,11 +171,22 @@ mod win_plugin_skin_dialogs {
                 hInstance: hinstance,
                 hIcon: icon,
                 hCursor: cursor,
-                hbrBackground: HBRUSH((COLOR_BTNFACE.0 as usize + 1) as *mut std::ffi::c_void),
+                hbrBackground: HBRUSH((COLOR_WINDOW.0 as usize + 1) as *mut std::ffi::c_void),
                 lpszClassName: PCWSTR(cls.as_ptr()),
                 ..Default::default()
             };
             RegisterClassExW(&wc);
+
+            let pwc = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                style: CS_HREDRAW | CS_VREDRAW,
+                lpfnWndProc: Some(skin_preview_proc),
+                hInstance: hinstance,
+                hCursor: cursor,
+                lpszClassName: PCWSTR(prev_cls.as_ptr()),
+                ..Default::default()
+            };
+            RegisterClassExW(&pwc);
 
             let Ok(hwnd) = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
@@ -218,7 +196,7 @@ mod win_plugin_skin_dialogs {
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 480,
-                340,
+                380,
                 HWND::default(),
                 HMENU::default(),
                 hinstance,
@@ -227,72 +205,49 @@ mod win_plugin_skin_dialogs {
                 return;
             };
 
+            let _ = create_child_control(hwnd, "STATIC", "选择皮肤:", WS_CHILD | WS_VISIBLE, WINDOW_EX_STYLE(0), 14, 14, 72, 20, 0);
             let _ = create_child_control(
                 hwnd,
                 "LISTBOX",
                 "",
                 WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_BORDER | WINDOW_STYLE(LBS_NOTIFY as u32),
                 WS_EX_CLIENTEDGE,
-                12,
-                12,
-                180,
-                238,
+                14,
+                38,
+                146,
+                252,
                 ID_LIST,
             );
             let _ = create_child_control(
                 hwnd,
-                "EDIT",
-                "",
-                WS_CHILD
-                    | WS_VISIBLE
-                    | WS_VSCROLL
-                    | WS_BORDER
-                    | WINDOW_STYLE((ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32),
-                WS_EX_CLIENTEDGE,
-                204,
+                "BUTTON",
+                "预览",
+                WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_GROUPBOX as u32),
+                WINDOW_EX_STYLE(0),
+                172,
                 12,
-                250,
-                238,
-                ID_DETAIL,
+                282,
+                244,
+                0,
             );
+            let _ = create_child_control(
+                hwnd,
+                SKIN_PREVIEW_CLASS,
+                "",
+                WS_CHILD | WS_VISIBLE | WS_BORDER,
+                WINDOW_EX_STYLE(0),
+                184,
+                34,
+                258,
+                208,
+                ID_SKIN_PREVIEW,
+            );
+            let _ = create_child_control(hwnd, "STATIC", "皮肤作者: --", WS_CHILD | WS_VISIBLE, WINDOW_EX_STYLE(0), 174, 266, 276, 22, ID_SKIN_AUTHOR);
 
             let btn = WS_CHILD | WS_VISIBLE | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let _ = create_child_control(
-                hwnd,
-                "BUTTON",
-                "应用皮肤",
-                btn,
-                WINDOW_EX_STYLE(0),
-                12,
-                262,
-                92,
-                28,
-                ID_BTN_PRIMARY,
-            );
-            let _ = create_child_control(
-                hwnd,
-                "BUTTON",
-                "打开 skins 目录",
-                btn,
-                WINDOW_EX_STYLE(0),
-                114,
-                262,
-                118,
-                28,
-                ID_BTN_FOLDER,
-            );
-            let _ = create_child_control(
-                hwnd,
-                "BUTTON",
-                "关闭",
-                btn,
-                WINDOW_EX_STYLE(0),
-                370,
-                262,
-                84,
-                28,
-                ID_BTN_CLOSE,
-            );
+            let _ = create_child_control(hwnd, "BUTTON", "打开皮肤目录", btn, WINDOW_EX_STYLE(0), 14, 302, 114, 28, ID_BTN_FOLDER);
+            let _ = create_child_control(hwnd, "BUTTON", "确定", btn, WINDOW_EX_STYLE(0), 270, 302, 86, 28, ID_BTN_PRIMARY);
+            let _ = create_child_control(hwnd, "BUTTON", "取消", btn, WINDOW_EX_STYLE(0), 368, 302, 86, 28, ID_BTN_CLOSE);
 
             SKIN_DLG_HWND.with(|cell| cell.set(hwnd));
             populate_skin_list(hwnd);
@@ -391,7 +346,7 @@ mod win_plugin_skin_dialogs {
         })
         .unwrap_or_default();
 
-        set_detail_text(hwnd, &detail);
+        set_control_text(hwnd, ID_DETAIL, &detail);
     }
 
     fn populate_skin_list(hwnd: HWND) {
@@ -423,47 +378,32 @@ mod win_plugin_skin_dialogs {
                 }
             }
         }
-        update_skin_detail(hwnd);
+        update_skin_preview(hwnd);
     }
 
-    fn update_skin_detail(hwnd: HWND) {
+    fn update_skin_preview(hwnd: HWND) {
         let sel = selected_index(hwnd);
-        let detail = with_controller(|ctrl| {
-            let Some(skin_id) = sel.and_then(|i| ctrl.available_skins.get(i)) else {
-                return "请选择左侧皮肤。".to_owned();
-            };
-            let theme = SkinTheme::load(&ctrl.skins_dir, skin_id);
-            let (ws, hs) = theme.active_dimensions(false);
-            let (wl, hl) = theme.active_dimensions(true);
-            let kind = if theme.xml_layout.is_some() {
-                "原版 TrafficMonitor skin.xml"
-            } else {
-                "TOML / 内置皮肤"
-            };
-            format!(
-                "皮肤 ID: {}\r\n\
-                 名称: {}\r\n\
-                 作者: {}\r\n\
-                 格式: {}\r\n\
-                 字体: {} ({}px)\r\n\
-                 紧凑尺寸: {} x {}\r\n\
-                 展开尺寸: {} x {}\r\n\
-                 背景图: {}",
-                theme.id,
-                theme.name,
-                theme.author,
-                kind,
-                theme.font_name,
-                theme.font_size,
-                ws,
-                hs,
-                wl,
-                hl,
-                theme.background_image.as_deref().unwrap_or("矢量圆角面板")
-            )
+        let theme = with_controller(|ctrl| {
+            let skin_id = sel.and_then(|i| ctrl.available_skins.get(i))?;
+            Some(SkinTheme::load(&ctrl.skins_dir, skin_id))
         })
-        .unwrap_or_default();
-        set_detail_text(hwnd, &detail);
+        .flatten();
+
+        if let Some(t) = theme {
+            let author_line = format!("皮肤作者: {}  ({})", t.author, t.name);
+            set_control_text(hwnd, ID_SKIN_AUTHOR, &author_line);
+            PREVIEW_SKIN.with(|cell| {
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    *guard = Some(t);
+                }
+            });
+            // SAFETY: Triggers repaint of live skin preview canvas.
+            unsafe {
+                if let Ok(preview) = GetDlgItem(hwnd, ID_SKIN_PREVIEW as i32) {
+                    let _ = InvalidateRect(preview, None, false);
+                }
+            }
+        }
     }
 
     fn selected_index(hwnd: HWND) -> Option<usize> {
@@ -475,14 +415,181 @@ mod win_plugin_skin_dialogs {
         }
     }
 
-    fn set_detail_text(hwnd: HWND, text: &str) {
+    fn set_control_text(hwnd: HWND, id: usize, text: &str) {
         let wide = to_wide(text);
-        // SAFETY: Updates readonly detail text box.
+        // SAFETY: Updates text of a child control.
         unsafe {
-            if let Ok(edit) = GetDlgItem(hwnd, ID_DETAIL as i32) {
-                let _ = SetWindowTextW(edit, PCWSTR(wide.as_ptr()));
+            if let Ok(ctrl) = GetDlgItem(hwnd, id as i32) {
+                let _ = SetWindowTextW(ctrl, PCWSTR(wide.as_ptr()));
             }
         }
+    }
+
+    unsafe extern "system" fn skin_preview_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if msg == WM_PAINT {
+            let mut ps = PAINTSTRUCT::default();
+            // SAFETY: Standard BeginPaint/EndPaint pair on preview canvas.
+            let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+            let mut rc = RECT::default();
+            // SAFETY: Queries preview canvas client dimensions.
+            let _ = unsafe { GetClientRect(hwnd, &mut rc) };
+            let w = rc.right - rc.left;
+            let h = rc.bottom - rc.top;
+
+            if let Some(buf) = DoubleBuffer::new(hdc, w, h) {
+                let dc = buf.dc();
+                // SAFETY: Fills preview background with crisp white matching `selecte_skin.png`.
+                unsafe {
+                    let white = CreateSolidBrush(COLORREF(0x00FF_FFFF));
+                    FillRect(dc, &rc, white);
+                    let _ = DeleteObject(white);
+                }
+
+                PREVIEW_SKIN.with(|cell| {
+                    if let Ok(guard) = cell.try_borrow()
+                        && let Some(ref skin) = *guard
+                    {
+                        let bg = parse_hex_colorref(&skin.background_color, 0x00EB_FCF3);
+                        let border = parse_hex_colorref(&skin.border_color, 0x0066_C989);
+                        let txt = parse_hex_colorref(&skin.text_color, 0x0020_5E1B);
+                        let font = create_font(&skin.font_name, 13, false);
+                        let flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE;
+
+                        // Compact preview box (top)
+                        let pw = (w - 20).clamp(160, 236);
+                        if let Some(bmp) = skin.active_background(false) {
+                            draw_skin_bitmap(dc, bmp, pw, 44);
+                        } else {
+                            draw_rounded_panel(dc, pw, 44, 8, bg, border);
+                        }
+                        draw_text(
+                            dc,
+                            font,
+                            "上传: 88.8 KB/s",
+                            RECT {
+                                left: 10,
+                                top: 6,
+                                right: pw / 2,
+                                bottom: 38,
+                            },
+                            txt,
+                            flags,
+                        );
+                        draw_text(
+                            dc,
+                            font,
+                            "下载: 88.9 KB/s",
+                            RECT {
+                                left: pw / 2 + 4,
+                                top: 6,
+                                right: pw - 6,
+                                bottom: 38,
+                            },
+                            txt,
+                            flags,
+                        );
+
+                        // Extended preview area (bottom)
+                        let y_off = 64;
+                        let ext_rc = RECT {
+                            left: 0,
+                            top: y_off,
+                            right: pw,
+                            bottom: y_off + 80,
+                        };
+                        // SAFETY: Draws bottom preview panel box.
+                        unsafe {
+                            let br = CreateSolidBrush(COLORREF(bg));
+                            FillRect(dc, &ext_rc, br);
+                            let _ = DeleteObject(br);
+                        }
+                        draw_text(
+                            dc,
+                            font,
+                            "上传: 88.8 KB/s",
+                            RECT {
+                                left: 10,
+                                top: y_off + 4,
+                                right: pw / 2,
+                                bottom: y_off + 24,
+                            },
+                            txt,
+                            flags,
+                        );
+                        draw_text(
+                            dc,
+                            font,
+                            "下载: 88.9 KB/s",
+                            RECT {
+                                left: pw / 2 + 4,
+                                top: y_off + 4,
+                                right: pw - 6,
+                                bottom: y_off + 24,
+                            },
+                            txt,
+                            flags,
+                        );
+                        draw_text(
+                            dc,
+                            font,
+                            "CPU: 50%",
+                            RECT {
+                                left: 10,
+                                top: y_off + 28,
+                                right: pw / 2,
+                                bottom: y_off + 48,
+                            },
+                            txt,
+                            flags,
+                        );
+                        draw_text(
+                            dc,
+                            font,
+                            "内存: 51%",
+                            RECT {
+                                left: pw / 2 + 4,
+                                top: y_off + 28,
+                                right: pw - 6,
+                                bottom: y_off + 48,
+                            },
+                            txt,
+                            flags,
+                        );
+                        draw_text(
+                            dc,
+                            font,
+                            "GPU: 24%  48℃",
+                            RECT {
+                                left: 10,
+                                top: y_off + 52,
+                                right: pw - 6,
+                                bottom: y_off + 74,
+                            },
+                            txt,
+                            flags,
+                        );
+
+                        // SAFETY: Deletes font created for preview paint pass.
+                        unsafe {
+                            let _ = DeleteObject(font);
+                        }
+                    }
+                });
+            }
+
+            // SAFETY: Pairs with BeginPaint.
+            unsafe {
+                let _ = EndPaint(hwnd, &ps);
+            }
+            return LRESULT(0);
+        }
+        // SAFETY: Standard Win32 default handling.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
     }
 
     unsafe extern "system" fn plugin_wnd_proc(
@@ -515,7 +622,8 @@ mod win_plugin_skin_dialogs {
                 } else if id == ID_BTN_SECONDARY {
                     if let Some(sel) = selected_index(hwnd) {
                         let toggled_name = with_controller_mut(|ctrl| {
-                            let file_name = ctrl.plugin_manager.plugins.get(sel)?.file_name.clone();
+                            let file_name =
+                                ctrl.plugin_manager.plugins.get(sel)?.file_name.clone();
                             if !ctrl.config.general.disabled_plugins.remove(&file_name) {
                                 ctrl.config
                                     .general
@@ -571,7 +679,7 @@ mod win_plugin_skin_dialogs {
                 let id = wparam.0 & 0xFFFF;
                 let notify = ((wparam.0 >> 16) & 0xFFFF) as u32;
                 if id == ID_LIST && notify == LBN_SELCHANGE {
-                    update_skin_detail(hwnd);
+                    update_skin_preview(hwnd);
                 } else if id == ID_BTN_PRIMARY {
                     if let Some(sel) = selected_index(hwnd) {
                         with_controller_mut(|ctrl| {
@@ -581,6 +689,8 @@ mod win_plugin_skin_dialogs {
                         });
                         apply_settings_to_windows();
                     }
+                    // SAFETY: Closes skin selector after applying.
+                    let _ = unsafe { DestroyWindow(hwnd) };
                 } else if id == ID_BTN_FOLDER {
                     if let Some(dir) = with_controller(|c| c.skins_dir.clone()) {
                         open_folder_in_explorer(&dir);

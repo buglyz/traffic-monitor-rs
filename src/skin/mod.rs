@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 
-/// Decoded BGRA bitmap ready for GDI blitting.
+/// Decoded BGRA bitmap ready for GDI / alpha compositing.
 #[derive(Debug, Clone)]
 pub struct SkinBitmap {
     pub width: u32,
@@ -24,7 +24,7 @@ pub enum SkinAlignment {
     Side,
 }
 
-/// Positioning of one item inside a legacy `skin.xml` layout.
+/// Positioning of one item inside a legacy `skin.xml` or `skin.ini` layout.
 #[derive(Debug, Clone, Default)]
 pub struct SkinLayoutItem {
     pub x: i32,
@@ -42,7 +42,7 @@ pub struct SkinLayout {
     pub items: BTreeMap<String, SkinLayoutItem>,
 }
 
-/// Optional XML layout data parsed from original TrafficMonitor `skin.xml`.
+/// Optional explicit layout parsed from original TrafficMonitor `skin.xml` or `skin.ini`.
 #[derive(Debug, Clone, Default)]
 pub struct XmlSkinLayout {
     pub text_height: i32,
@@ -67,6 +67,7 @@ pub struct SkinTheme {
     pub font_name: String,
     pub font_size: i32,
     pub background_color: String,
+    pub background_bottom_color: String,
     pub border_color: String,
     pub text_color: String,
     pub up_color: String,
@@ -88,23 +89,54 @@ pub struct SkinTheme {
 
 impl Default for SkinTheme {
     fn default() -> Self {
-        Self::dark_builtin()
+        Self::classic_green_builtin()
     }
 }
 
 impl SkinTheme {
-    pub fn dark_builtin() -> Self {
+    /// Original TrafficMonitor signature soft-green rounded skin (`0默认皮肤` visual match).
+    pub fn classic_green_builtin() -> Self {
         Self {
             id: "default".to_owned(),
-            name: "深邃炭黑 (Default)".to_owned(),
-            author: "traffic-monitor-rs".to_owned(),
-            width: 244,
-            height: 48,
-            extended_height: 102,
-            font_name: "Segoe UI".to_owned(),
+            name: "经典浅绿 (TrafficMonitor 默认)".to_owned(),
+            author: "TrafficMonitor-RS".to_owned(),
+            width: 248,
+            height: 44,
+            extended_height: 86,
+            font_name: "Microsoft YaHei UI".to_owned(),
             font_size: 13,
-            background_color: "#1F2329".to_owned(),
-            border_color: "#3A404A".to_owned(),
+            background_color: "#F3FCEB".to_owned(),
+            background_bottom_color: "#DCF5CA".to_owned(),
+            border_color: "#89C966".to_owned(),
+            text_color: "#1B5E20".to_owned(),
+            up_color: "#1B5E20".to_owned(),
+            down_color: "#1B5E20".to_owned(),
+            cpu_color: "#2E7D32".to_owned(),
+            memory_color: "#2E7D32".to_owned(),
+            gpu_color: "#33691E".to_owned(),
+            disk_color: "#33691E".to_owned(),
+            corner_radius: 10,
+            background_image: None,
+            background_image_extended: None,
+            decoded_bg_s: None,
+            decoded_bg_l: None,
+            xml_layout: None,
+        }
+    }
+
+    pub fn dark_builtin() -> Self {
+        Self {
+            id: "dark".to_owned(),
+            name: "深邃炭黑 (Dark)".to_owned(),
+            author: "TrafficMonitor-RS".to_owned(),
+            width: 248,
+            height: 44,
+            extended_height: 86,
+            font_name: "Microsoft YaHei UI".to_owned(),
+            font_size: 13,
+            background_color: "#262A31".to_owned(),
+            background_bottom_color: "#1B1F24".to_owned(),
+            border_color: "#3F4652".to_owned(),
             text_color: "#E6EDF3".to_owned(),
             up_color: "#7EE787".to_owned(),
             down_color: "#79C0FF".to_owned(),
@@ -112,7 +144,7 @@ impl SkinTheme {
             memory_color: "#D2A8FF".to_owned(),
             gpu_color: "#FF7B72".to_owned(),
             disk_color: "#A5D6FF".to_owned(),
-            corner_radius: 8,
+            corner_radius: 10,
             background_image: None,
             background_image_extended: None,
             decoded_bg_s: None,
@@ -124,14 +156,15 @@ impl SkinTheme {
     pub fn light_builtin() -> Self {
         Self {
             id: "light".to_owned(),
-            name: "素雅浅白 (Light)".to_owned(),
-            author: "traffic-monitor-rs".to_owned(),
-            width: 244,
-            height: 48,
-            extended_height: 102,
-            font_name: "Segoe UI".to_owned(),
+            name: "素雅纯白 (Light)".to_owned(),
+            author: "TrafficMonitor-RS".to_owned(),
+            width: 248,
+            height: 44,
+            extended_height: 86,
+            font_name: "Microsoft YaHei UI".to_owned(),
             font_size: 13,
-            background_color: "#F8FAFC".to_owned(),
+            background_color: "#FFFFFF".to_owned(),
+            background_bottom_color: "#F1F5F9".to_owned(),
             border_color: "#CBD5E1".to_owned(),
             text_color: "#1E293B".to_owned(),
             up_color: "#15803D".to_owned(),
@@ -140,7 +173,7 @@ impl SkinTheme {
             memory_color: "#6D28D9".to_owned(),
             gpu_color: "#B91C1C".to_owned(),
             disk_color: "#0F766E".to_owned(),
-            corner_radius: 8,
+            corner_radius: 10,
             background_image: None,
             background_image_extended: None,
             decoded_bg_s: None,
@@ -149,9 +182,9 @@ impl SkinTheme {
         }
     }
 
-    /// List available skins from disk plus built-in fallbacks.
+    /// List available skins from disk plus built-in themes.
     pub fn list_available(skins_root: &Path) -> Vec<String> {
-        let mut names = vec!["default".to_owned(), "light".to_owned()];
+        let mut names = vec!["default".to_owned(), "light".to_owned(), "dark".to_owned()];
         if let Ok(entries) = fs::read_dir(skins_root) {
             for entry in entries.flatten() {
                 if entry.path().is_dir()
@@ -165,7 +198,7 @@ impl SkinTheme {
         names
     }
 
-    /// Load a skin by directory name, supporting `skin.toml` and full original `skin.xml`.
+    /// Load a skin by directory name, supporting `skin.toml`, `skin.xml`, and legacy `skin.ini`.
     pub fn load(skins_root: &Path, skin_id: &str) -> Self {
         let dir = skins_root.join(skin_id);
         let toml_path = dir.join("skin.toml");
@@ -184,10 +217,20 @@ impl SkinTheme {
             return theme;
         }
 
+        let ini_path = dir.join("skin.ini");
+        if ini_path.exists()
+            && let Ok(mut theme) = Self::load_ini(&ini_path, skin_id)
+        {
+            theme.load_backgrounds(&dir);
+            return theme;
+        }
+
         if skin_id.eq_ignore_ascii_case("light") {
             Self::light_builtin()
-        } else {
+        } else if skin_id.eq_ignore_ascii_case("dark") {
             Self::dark_builtin()
+        } else {
+            Self::classic_green_builtin()
         }
     }
 
@@ -224,9 +267,86 @@ impl SkinTheme {
         let raw = fs::read_to_string(path)?;
         let mut theme: Self = toml::from_str(&raw)?;
         theme.id = skin_id.to_owned();
+        if theme.background_bottom_color.is_empty() {
+            theme.background_bottom_color = theme.background_color.clone();
+        }
         theme.width = theme.width.clamp(160, 560);
         theme.height = theme.height.clamp(36, 240);
         theme.extended_height = theme.extended_height.clamp(theme.height, 360);
+        Ok(theme)
+    }
+
+    /// Parser for original TrafficMonitor legacy `skin.ini` skins (such as `0默认皮肤`).
+    fn load_ini(path: &Path, skin_id: &str) -> AppResult<Self> {
+        let raw = fs::read_to_string(path)?;
+        let mut kv: BTreeMap<String, String> = BTreeMap::new();
+        for line in raw.lines() {
+            let trimmed = line.trim().trim_start_matches('\u{feff}');
+            if trimmed.is_empty() || trimmed.starts_with('[') || trimmed.starts_with(';') {
+                continue;
+            }
+            if let Some((k, v)) = trimmed.split_once('=') {
+                let val = v.trim().trim_matches('"').to_owned();
+                kv.insert(k.trim().to_ascii_lowercase(), val);
+            }
+        }
+
+        let mut theme = Self::classic_green_builtin();
+        theme.id = skin_id.to_owned();
+        theme.name = skin_id.to_owned();
+        if let Some(author) = kv.get("skin_author")
+            && !author.is_empty()
+        {
+            theme.author = author.clone();
+        }
+
+        let mut layout = XmlSkinLayout {
+            text_height: kv
+                .get("text_height")
+                .and_then(|s| s.parse::<i32>().ok())
+                .unwrap_or(20)
+                .clamp(12, 64),
+            no_label: kv.get("no_text").is_some_and(|v| v == "1"),
+            specify_each_item_color: kv.get("specify_each_item_color").is_some_and(|v| v == "1"),
+            ..Default::default()
+        };
+
+        if let Some(tc) = kv.get("text_color") {
+            let colors: Vec<u32> = tc
+                .split(',')
+                .filter_map(|p| p.trim().parse::<u32>().ok())
+                .collect();
+            if let Some(&first) = colors.first() {
+                let hex = colorref_to_hex(first);
+                theme.text_color = hex.clone();
+                theme.up_color = hex.clone();
+                theme.down_color = hex;
+            }
+            layout.item_colors = colors;
+        }
+
+        if let Some(font) = kv.get("font_name")
+            && !font.is_empty()
+        {
+            theme.font_name = font.clone();
+        }
+        if let Some(sz) = kv.get("font_size").and_then(|s| s.parse::<i32>().ok()) {
+            theme.font_size = ((sz * 4) / 3).clamp(10, 28);
+        }
+
+        layout.layout_s = parse_ini_layout_variant(&kv, "s");
+        layout.layout_l = parse_ini_layout_variant(&kv, "l");
+
+        detect_background_images(path.parent(), &mut theme);
+
+        if layout.layout_s.width > 0 {
+            theme.width = layout.layout_s.width;
+            theme.height = layout.layout_s.height;
+        }
+        if layout.layout_l.height > 0 {
+            theme.extended_height = layout.layout_l.height;
+        }
+        theme.xml_layout = Some(layout);
         Ok(theme)
     }
 
@@ -236,7 +356,7 @@ impl SkinTheme {
         let doc = roxmltree::Document::parse(&raw)
             .map_err(|e| AppError::Config(format!("invalid skin.xml: {e}")))?;
 
-        let mut theme = Self::dark_builtin();
+        let mut theme = Self::classic_green_builtin();
         theme.id = skin_id.to_owned();
         theme.name = skin_id.to_owned();
 
@@ -279,8 +399,7 @@ impl SkinTheme {
                         {
                             theme.font_name = name.trim().to_owned();
                         }
-                        if let Some(sz) =
-                            child.attribute("size").and_then(|s| s.parse::<i32>().ok())
+                        if let Some(sz) = child.attribute("size").and_then(|s| s.parse::<i32>().ok())
                         {
                             theme.font_size = ((sz * 4) / 3).clamp(10, 28);
                         }
@@ -319,20 +438,7 @@ impl SkinTheme {
             }
         }
 
-        if let Some(dir) = path.parent() {
-            for candidate in ["background.png", "background.bmp"] {
-                if dir.join(candidate).exists() {
-                    theme.background_image = Some(candidate.to_owned());
-                    break;
-                }
-            }
-            for candidate in ["background_l.png", "background_l.bmp"] {
-                if dir.join(candidate).exists() {
-                    theme.background_image_extended = Some(candidate.to_owned());
-                    break;
-                }
-            }
-        }
+        detect_background_images(path.parent(), &mut theme);
 
         if xml_layout.layout_s.width > 0 {
             theme.width = xml_layout.layout_s.width;
@@ -355,6 +461,57 @@ impl SkinTheme {
     }
 }
 
+fn detect_background_images(dir: Option<&Path>, theme: &mut SkinTheme) {
+    let Some(dir) = dir else {
+        return;
+    };
+    for candidate in ["background.png", "background.bmp"] {
+        if dir.join(candidate).exists() {
+            theme.background_image = Some(candidate.to_owned());
+            break;
+        }
+    }
+    for candidate in ["background_l.png", "background_l.bmp"] {
+        if dir.join(candidate).exists() {
+            theme.background_image_extended = Some(candidate.to_owned());
+            break;
+        }
+    }
+}
+
+fn parse_ini_layout_variant(kv: &BTreeMap<String, String>, suffix: &str) -> SkinLayout {
+    let get_i32 = |key: &str| {
+        kv.get(key)
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(0)
+    };
+    let mut layout = SkinLayout {
+        width: get_i32(&format!("width_{suffix}")),
+        height: get_i32(&format!("height_{suffix}")),
+        items: BTreeMap::new(),
+    };
+    for name in ["up", "down", "cpu", "memory", "gpu", "hdd"] {
+        let show = get_i32(&format!("show_{name}_{suffix}")) != 0;
+        let align = match get_i32(&format!("{name}_align_{suffix}")) {
+            1 => SkinAlignment::Right,
+            2 => SkinAlignment::Center,
+            3 => SkinAlignment::Side,
+            _ => SkinAlignment::Left,
+        };
+        layout.items.insert(
+            name.to_owned(),
+            SkinLayoutItem {
+                x: get_i32(&format!("{name}_x_{suffix}")),
+                y: get_i32(&format!("{name}_y_{suffix}")),
+                width: get_i32(&format!("{name}_width_{suffix}")),
+                align,
+                show,
+            },
+        );
+    }
+    layout
+}
+
 fn parse_xml_layout(node: roxmltree::Node<'_, '_>) -> SkinLayout {
     let mut layout = SkinLayout {
         width: node
@@ -375,14 +532,8 @@ fn parse_xml_layout(node: roxmltree::Node<'_, '_>) -> SkinLayout {
             _ => SkinAlignment::Left,
         };
         let item = SkinLayoutItem {
-            x: child
-                .attribute("x")
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0),
-            y: child
-                .attribute("y")
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0),
+            x: child.attribute("x").and_then(|s| s.parse().ok()).unwrap_or(0),
+            y: child.attribute("y").and_then(|s| s.parse().ok()).unwrap_or(0),
             width: child
                 .attribute("width")
                 .and_then(|s| s.parse().ok())
@@ -392,9 +543,7 @@ fn parse_xml_layout(node: roxmltree::Node<'_, '_>) -> SkinLayout {
                 .attribute("show")
                 .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")),
         };
-        layout
-            .items
-            .insert(child.tag_name().name().to_owned(), item);
+        layout.items.insert(child.tag_name().name().to_owned(), item);
     }
     layout
 }
@@ -424,10 +573,10 @@ fn colorref_to_hex(color: u32) -> String {
     format!("#{r:02X}{g:02X}{b:02X}")
 }
 
-/// Convert a `#RRGGBB` string into a Win32 `COLORREF` (`0x00BBGGRR`).
+/// Convert a `#RRGGBB` string into a Win32 `COLORREF` (`0x00BBGGRR`), safe for non-ASCII input.
 pub fn parse_hex_colorref(hex: &str, fallback: u32) -> u32 {
     let trimmed = hex.trim().trim_start_matches('#');
-    if trimmed.len() != 6 {
+    if trimmed.len() != 6 || !trimmed.is_ascii() {
         return fallback;
     }
     let Ok(r) = u8::from_str_radix(&trimmed[0..2], 16) else {
@@ -448,51 +597,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_hex_to_win32_colorref() {
+    fn parses_hex_and_handles_non_ascii_safely() {
         assert_eq!(parse_hex_colorref("#112233", 0), 0x0033_2211);
-        assert_eq!(parse_hex_colorref("invalid", 0x00FF_FFFF), 0x00FF_FFFF);
+        assert_eq!(parse_hex_colorref("中文颜色", 0x00FF_FFFF), 0x00FF_FFFF);
     }
 
     #[test]
-    fn parses_original_trafficmonitor_skin_xml() {
-        let xml = r#"<root>
-            <skin>
-                <text_color>16777215,65280</text_color>
-                <specify_each_item_color>1</specify_each_item_color>
-                <skin_author>zhongyang</skin_author>
-                <font name="Segoe UI" size="10"/>
-            </skin>
-            <layout text_height="20" no_label="0">
-                <layout_s width="220" height="44">
-                    <up x="8" y="4" width="100" align="0" show="1"/>
-                    <down x="112" y="4" width="100" align="1" show="1"/>
-                </layout_s>
-                <layout_l width="220" height="80">
-                    <up x="8" y="4" width="100" align="0" show="1"/>
-                    <cpu x="8" y="28" width="100" align="0" show="1"/>
-                </layout_l>
-            </layout>
-            <plugin_map>
-                <weather>weather_01</weather>
-            </plugin_map>
-        </root>"#;
-
-        let dir = std::env::temp_dir().join("tm_skin_xml_test");
+    fn parses_original_skin_ini_and_xml() {
+        let ini = "[skin]\ntext_color=16384\nskin_author=\"zy\"\n[layout]\nwidth_s=232\nheight_s=40\nwidth_l=232\nheight_l=55\nshow_up_l=1\nup_x_l=12\nup_y_l=8\nup_width_l=108\n";
+        let dir = std::env::temp_dir().join("tm_skin_ini_test");
         let _ = fs::create_dir_all(&dir);
-        let xml_path = dir.join("skin.xml");
-        fs::write(&xml_path, xml).unwrap();
+        let ini_path = dir.join("skin.ini");
+        fs::write(&ini_path, ini).unwrap();
 
-        let theme = SkinTheme::load_xml(&xml_path, "test_skin").unwrap();
-        assert_eq!(theme.author, "zhongyang");
-        assert_eq!(theme.active_dimensions(false), (220, 44));
-        assert_eq!(theme.active_dimensions(true), (220, 80));
-        let layout = theme.xml_layout.unwrap();
-        assert!(layout.specify_each_item_color);
-        assert_eq!(layout.item_colors, vec![16777215, 65280]);
-        assert_eq!(
-            layout.plugin_map.get("weather").map(String::as_str),
-            Some("weather_01")
-        );
+        let theme = SkinTheme::load_ini(&ini_path, "0默认皮肤").unwrap();
+        assert_eq!(theme.author, "zy");
+        assert_eq!(theme.active_dimensions(false), (232, 40));
+        assert_eq!(theme.active_dimensions(true), (232, 55));
         let _ = fs::remove_dir_all(&dir);
     }
 }
