@@ -213,7 +213,9 @@ pub fn format_item_value(item: DisplayItem, snap: &MonitorSnapshot, cfg: &AppCon
         DisplayItem::CpuTemp => format_temp(snap.temperatures.cpu_c, g.temperature_unit),
         DisplayItem::GpuTemp => format_temp(snap.temperatures.gpu_c, g.temperature_unit),
         DisplayItem::HddTemp => format_temp(snap.temperatures.hdd_c, g.temperature_unit),
-        DisplayItem::MainBoardTemp => format_temp(snap.temperatures.mainboard_c, g.temperature_unit),
+        DisplayItem::MainBoardTemp => {
+            format_temp(snap.temperatures.mainboard_c, g.temperature_unit)
+        }
     }
 }
 
@@ -232,10 +234,7 @@ mod tests {
             format_speed(1536.0, SpeedUnit::BytesPerSec, false),
             "1.50 KB/s"
         );
-        assert_eq!(
-            format_speed(1536.0, SpeedUnit::BytesPerSec, true),
-            "1.50 K"
-        );
+        assert_eq!(format_speed(1536.0, SpeedUnit::BytesPerSec, true), "1.50 K");
         assert_eq!(
             format_speed_ex(
                 1024.0 * 1024.0 * 2.0,

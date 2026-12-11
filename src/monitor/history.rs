@@ -158,11 +158,7 @@ impl TrafficHistory {
             let entry = buckets.entry(bucket_key).or_default();
             add_into(entry, item);
         }
-        buckets
-            .into_iter()
-            .rev()
-            .take(limit)
-            .collect()
+        buckets.into_iter().rev().take(limit).collect()
     }
 }
 
