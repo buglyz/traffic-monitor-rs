@@ -163,9 +163,16 @@ mod win_taskbar {
     fn find_child_by_class(parent: HWND, class_name: &str) -> Option<HWND> {
         let class = to_wide(class_name);
         // SAFETY: Queries direct child window inside `Shell_TrayWnd`.
-        unsafe { FindWindowExW(parent, HWND::default(), PCWSTR(class.as_ptr()), PCWSTR::null()) }
-            .ok()
-            .filter(|h| !h.0.is_null())
+        unsafe {
+            FindWindowExW(
+                parent,
+                HWND::default(),
+                PCWSTR(class.as_ptr()),
+                PCWSTR::null(),
+            )
+        }
+        .ok()
+        .filter(|h| !h.0.is_null())
     }
 
     fn base_column_width_px(item: DisplayItem) -> i32 {
@@ -627,8 +634,8 @@ mod win_taskbar {
                         if col_x >= width - pad_x {
                             break;
                         }
-                        let col_w = scale_dpi(base_column_width_px(*item), dpi)
-                            .min(width - pad_x - col_x);
+                        let col_w =
+                            scale_dpi(base_column_width_px(*item), dpi).min(width - pad_x - col_x);
                         let color = item_color(*item, snap, cfg, use_light, text_color);
                         let label = taskbar_short_label(cfg, *item);
                         let value = format_item_value(*item, snap, cfg);
