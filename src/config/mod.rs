@@ -127,24 +127,6 @@ impl DisplayItem {
         }
     }
 
-    pub fn display_name(self) -> &'static str {
-        match self {
-            Self::Upload => "上传速度",
-            Self::Download => "下载速度",
-            Self::TotalSpeed => "总网速",
-            Self::TodayTraffic => "今日流量",
-            Self::Cpu => "CPU 利用率",
-            Self::Memory => "内存利用率",
-            Self::GpuUsage => "显卡利用率",
-            Self::HddUsage => "硬盘利用率",
-            Self::CpuFreq => "CPU 频率",
-            Self::CpuTemp => "CPU 温度",
-            Self::GpuTemp => "显卡温度",
-            Self::HddTemp => "硬盘温度",
-            Self::MainBoardTemp => "主板温度",
-        }
-    }
-
     pub fn xml_node_name(self) -> &'static str {
         match self {
             Self::Upload => "up",

@@ -306,7 +306,7 @@ mod win_settings_dialog {
     ) -> LRESULT {
         match msg {
             WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as usize;
+                let id = wparam.0 & 0xFFFF;
                 if id == ID_BTN_SAVE {
                     save_from_dialog(hwnd);
                     // SAFETY: Closes settings dialog after applying changes.

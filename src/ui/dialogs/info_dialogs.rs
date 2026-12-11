@@ -341,7 +341,7 @@ mod win_info_dialogs {
     ) -> LRESULT {
         match msg {
             WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as usize;
+                let id = wparam.0 & 0xFFFF;
                 if id == ID_BTN_REFRESH {
                     populate_network_text(hwnd);
                 } else if id == ID_BTN_CLOSE {
@@ -374,7 +374,7 @@ mod win_info_dialogs {
     ) -> LRESULT {
         match msg {
             WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as usize;
+                let id = wparam.0 & 0xFFFF;
                 match id {
                     ID_BTN_VIEW_DAY => {
                         HIST_VIEW.with(|c| c.set(HistoryViewType::Day));

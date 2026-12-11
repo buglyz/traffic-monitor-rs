@@ -7,7 +7,6 @@ use crate::config::AdapterSelection;
 #[derive(Debug, Clone)]
 pub struct AdapterInfo {
     pub luid: u64,
-    pub index: u32,
     pub alias: String,
     pub description: String,
     pub ipv4: String,
@@ -234,7 +233,6 @@ fn query_adapters() -> Vec<AdapterInfo> {
 
             result.push(AdapterInfo {
                 luid: row.InterfaceLuid.Value,
-                index: row.InterfaceIndex,
                 alias: if alias.is_empty() {
                     description.clone()
                 } else {

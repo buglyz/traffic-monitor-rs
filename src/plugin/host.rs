@@ -12,6 +12,8 @@ use crate::plugin::abi::{
 };
 use crate::win32::to_wide;
 
+type NotifyCallback = Box<dyn Fn(&str)>;
+
 /// Rust-owned `ITrafficMonitor` C++ ABI object passed to plugins via `ITMPlugin::OnInitialize`.
 #[repr(C)]
 pub struct TrafficMonitorHost {
@@ -26,7 +28,7 @@ pub struct TrafficMonitorHost {
     taskbar_hwnd: RefCell<*mut c_void>,
     dpi: RefCell<i32>,
     theme_color: RefCell<u32>,
-    notify_cb: RefCell<Option<Box<dyn Fn(&str)>>>,
+    notify_cb: RefCell<Option<NotifyCallback>>,
 }
 
 static HOST_VTABLE: ITrafficMonitorVTable = ITrafficMonitorVTable {

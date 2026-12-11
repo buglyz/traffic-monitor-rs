@@ -174,16 +174,21 @@ mod win_taskbar {
             let plugin_w: i32 = with_controller(|ctrl| {
                 let mut total = 0;
                 let mut text_pair_count = 0;
+                let mut max_text_col_w = 86i32;
                 for item in &ctrl.plugin_manager.items {
                     if item.is_custom_draw() || item.is_double_line_exclusive() {
                         let w = item.item_width(std::ptr::null_mut(), dpi).max(60);
                         total += w + 6;
                     } else {
+                        let sample_chars = item.label_text().chars().count()
+                            + item.sample_text().chars().count();
+                        let estimated_w = ((sample_chars as i32) * 7 + 16).clamp(80, 140);
+                        max_text_col_w = max_text_col_w.max(estimated_w);
                         text_pair_count += 1;
                     }
                 }
                 let text_cols = (text_pair_count + 1) / 2;
-                total + text_cols * 86
+                total + text_cols * max_text_col_w
             })
             .unwrap_or(0);
             width += plugin_w;

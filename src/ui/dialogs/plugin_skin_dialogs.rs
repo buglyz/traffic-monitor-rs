@@ -272,6 +272,7 @@ mod win_plugin_skin_dialogs {
                 out,
                 "插件名称: {}\r\n\
                  文件名称: {}\r\n\
+                 文件路径: {}\r\n\
                  当前状态: {} (配置禁用: {})\r\n\
                  API 版本: v{}\r\n\
                  插件版本: {}\r\n\
@@ -283,6 +284,7 @@ mod win_plugin_skin_dialogs {
                  提供的显示项目 ({}):\r\n",
                 p.display_name(),
                 p.file_name,
+                p.file_path.display(),
                 p.state.label(),
                 if disabled { "是" } else { "否" },
                 p.api_version,
@@ -404,7 +406,7 @@ mod win_plugin_skin_dialogs {
     ) -> LRESULT {
         match msg {
             WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as usize;
+                let id = wparam.0 & 0xFFFF;
                 let notify = ((wparam.0 >> 16) & 0xFFFF) as u32;
                 if id == ID_LIST && notify == LBN_SELCHANGE {
                     update_plugin_detail(hwnd);
@@ -476,7 +478,7 @@ mod win_plugin_skin_dialogs {
     ) -> LRESULT {
         match msg {
             WM_COMMAND => {
-                let id = (wparam.0 & 0xFFFF) as usize;
+                let id = wparam.0 & 0xFFFF;
                 let notify = ((wparam.0 >> 16) & 0xFFFF) as u32;
                 if id == ID_LIST && notify == LBN_SELCHANGE {
                     update_skin_detail(hwnd);

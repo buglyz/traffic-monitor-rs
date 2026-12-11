@@ -65,7 +65,6 @@ pub struct PluginCommandInfo {
 /// A display item exported by a loaded plugin.
 #[derive(Debug, Clone)]
 pub struct PluginItemEntry {
-    pub plugin_index: usize,
     pub api_version: i32,
     pub item_id: String,
     pub item_name: String,
@@ -365,9 +364,7 @@ impl PluginManager {
                 continue;
             }
 
-            let plugin_index = self.plugins.len();
             let loaded = self.register_raw_plugin(
-                plugin_index,
                 file_name,
                 path,
                 module,
@@ -393,7 +390,6 @@ impl PluginManager {
     /// Initialize and register an already-instantiated `ITMPluginRaw` pointer.
     pub fn register_raw_plugin(
         &mut self,
-        plugin_index: usize,
         file_name: String,
         file_path: PathBuf,
         #[cfg(windows)] module: windows::Win32::Foundation::HMODULE,
@@ -448,7 +444,6 @@ impl PluginManager {
                 let item_id = read_wide_ptr((item_vtbl.get_item_id)(item_ptr));
                 let item_name = read_wide_ptr((item_vtbl.get_item_name)(item_ptr));
                 collected.push(PluginItemEntry {
-                    plugin_index,
                     api_version,
                     item_id,
                     item_name,
@@ -879,7 +874,6 @@ mod tests {
         let mut mgr = PluginManager::new(Path::new("."));
         let cfg_dir_w = to_wide(".\\");
         let loaded = mgr.register_raw_plugin(
-            0,
             "MockWeather.dll".to_owned(),
             PathBuf::from("MockWeather.dll"),
             #[cfg(windows)]

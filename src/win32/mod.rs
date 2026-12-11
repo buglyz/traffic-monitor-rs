@@ -211,7 +211,7 @@ pub fn is_windows_11() -> bool {
     }
     let u16_len = (len as usize) / 2;
     let mut wide = Vec::with_capacity(u16_len);
-    for chunk in buf[..u16_len * 2].chunks_exact(2) {
+    for chunk in buf[..u16_len * 2].as_chunks::<2>().0 {
         let code = u16::from_le_bytes([chunk[0], chunk[1]]);
         if code == 0 {
             break;
@@ -319,7 +319,7 @@ pub fn create_app_icon() -> HICON {
         }
     }
 
-    let mask_bits = vec![0u8; (SIZE * SIZE) / 8];
+    let mask_bits = [0u8; (SIZE * SIZE) / 8];
 
     // SAFETY: `pixels` and `mask_bits` match the exact 32x32 bitmap dimensions.
     unsafe {
