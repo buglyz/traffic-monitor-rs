@@ -188,69 +188,6 @@ impl NetworkMonitor {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn adapter(luid: u64, is_up: bool, ipv4: &str) -> AdapterInfo {
-        AdapterInfo {
-            luid,
-            alias: format!("adapter-{luid}"),
-            description: String::new(),
-            ipv4: ipv4.to_owned(),
-            mac: String::new(),
-            is_up,
-            link_speed_bps: 0,
-            in_octets: 0,
-            out_octets: 0,
-            up_speed_bps: 0.0,
-            down_speed_bps: 0.0,
-        }
-    }
-
-    #[test]
-    fn auto_selection_chooses_busy_online_adapter() {
-        let adapters = [
-            adapter(1, true, "192.0.2.1"),
-            adapter(2, true, "192.0.2.2"),
-            adapter(3, false, "192.0.2.3"),
-        ];
-        let deltas = HashMap::from([
-            (1, (20, 30)),
-            (2, (60, 50)),
-            (3, (1000, 1000)),
-        ]);
-        let mut monitor = NetworkMonitor::new();
-
-        assert_eq!(monitor.pick_auto_adapter(&adapters, &deltas), Some(2));
-        assert_eq!(monitor.auto_selected_luid, Some(2));
-    }
-
-    #[test]
-    fn auto_selection_keeps_live_adapter_when_idle() {
-        let adapters = [
-            adapter(1, true, "192.0.2.1"),
-            adapter(2, true, ""),
-        ];
-        let mut monitor = NetworkMonitor::new();
-        monitor.auto_selected_luid = Some(2);
-
-        assert_eq!(monitor.pick_auto_adapter(&adapters, &HashMap::new()), Some(2));
-    }
-
-    #[test]
-    fn auto_selection_falls_back_to_online_adapter_with_ipv4() {
-        let adapters = [
-            adapter(1, true, ""),
-            adapter(2, false, "192.0.2.2"),
-            adapter(3, true, "192.0.2.3"),
-        ];
-        let mut monitor = NetworkMonitor::new();
-
-        assert_eq!(monitor.pick_auto_adapter(&adapters, &HashMap::new()), Some(3));
-    }
-}
-
 #[cfg(windows)]
 fn query_adapters() -> Vec<AdapterInfo> {
     use std::ffi::c_void;
@@ -379,4 +316,67 @@ fn format_mac(addr: &[u8], len: usize) -> String {
 #[cfg(not(windows))]
 fn query_adapters() -> Vec<AdapterInfo> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn adapter(luid: u64, is_up: bool, ipv4: &str) -> AdapterInfo {
+        AdapterInfo {
+            luid,
+            alias: format!("adapter-{luid}"),
+            description: String::new(),
+            ipv4: ipv4.to_owned(),
+            mac: String::new(),
+            is_up,
+            link_speed_bps: 0,
+            in_octets: 0,
+            out_octets: 0,
+            up_speed_bps: 0.0,
+            down_speed_bps: 0.0,
+        }
+    }
+
+    #[test]
+    fn auto_selection_chooses_busy_online_adapter() {
+        let adapters = [
+            adapter(1, true, "192.0.2.1"),
+            adapter(2, true, "192.0.2.2"),
+            adapter(3, false, "192.0.2.3"),
+        ];
+        let deltas = HashMap::from([
+            (1, (20, 30)),
+            (2, (60, 50)),
+            (3, (1000, 1000)),
+        ]);
+        let mut monitor = NetworkMonitor::new();
+
+        assert_eq!(monitor.pick_auto_adapter(&adapters, &deltas), Some(2));
+        assert_eq!(monitor.auto_selected_luid, Some(2));
+    }
+
+    #[test]
+    fn auto_selection_keeps_live_adapter_when_idle() {
+        let adapters = [
+            adapter(1, true, "192.0.2.1"),
+            adapter(2, true, ""),
+        ];
+        let mut monitor = NetworkMonitor::new();
+        monitor.auto_selected_luid = Some(2);
+
+        assert_eq!(monitor.pick_auto_adapter(&adapters, &HashMap::new()), Some(2));
+    }
+
+    #[test]
+    fn auto_selection_falls_back_to_online_adapter_with_ipv4() {
+        let adapters = [
+            adapter(1, true, ""),
+            adapter(2, false, "192.0.2.2"),
+            adapter(3, true, "192.0.2.3"),
+        ];
+        let mut monitor = NetworkMonitor::new();
+
+        assert_eq!(monitor.pick_auto_adapter(&adapters, &HashMap::new()), Some(3));
+    }
 }
