@@ -400,3 +400,118 @@ impl Drop for NvmlProbe {
         }
     }
 }
+
+/// Zero-DLL-overhead GPU temperature probe via `gdi32.dll` (`D3DKMTQueryAdapterInfo`).
+/// Uses the exact WDDM kernel IOCTL that Windows 10/11 Task Manager uses for NVIDIA/AMD/Intel
+/// GPUs without loading `nvml.dll` (~22 MB) or spawning a background thread.
+#[cfg(windows)]
+pub fn probe_gpu_temp_d3dkmt() -> Option<f32> {
+    use std::ffi::c_void;
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows::core::{PCSTR, PCWSTR};
+
+    use crate::win32::to_wide;
+
+    const KMTQAITYPE_ADAPTERPERFDATA: u32 = 62;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct D3dKmtAdapterInfo {
+        h_adapter: u32,
+        luid_low: u32,
+        luid_high: i32,
+        num_of_sources: u32,
+        present_move_regions_preferred: i32,
+    }
+
+    #[repr(C)]
+    struct D3dKmtEnumAdapters2 {
+        num_adapters: u32,
+        p_adapters: *mut D3dKmtAdapterInfo,
+    }
+
+    #[repr(C)]
+    struct D3dKmtQueryAdapterInfo {
+        h_adapter: u32,
+        kind: u32,
+        p_private_driver_data: *mut c_void,
+        private_driver_data_size: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct D3dKmtAdapterPerfData {
+        physical_adapter_index: u32,
+        memory_frequency: u64,
+        max_memory_frequency: u64,
+        max_memory_frequency_oc: u64,
+        memory_bandwidth: u64,
+        pcie_bandwidth: u64,
+        fan_rpm: u32,
+        power: u32,
+        temperature: u32,
+        power_state_override: u8,
+    }
+
+    #[repr(C)]
+    struct D3dKmtCloseAdapter {
+        h_adapter: u32,
+    }
+
+    type FnEnumAdapters2 = unsafe extern "system" fn(*mut D3dKmtEnumAdapters2) -> i32;
+    type FnQueryAdapterInfo = unsafe extern "system" fn(*mut D3dKmtQueryAdapterInfo) -> i32;
+    type FnCloseAdapter = unsafe extern "system" fn(*const D3dKmtCloseAdapter) -> i32;
+
+    let gdi_w = to_wide("gdi32.dll");
+    // SAFETY: `gdi32.dll` is already mapped in every Win32 GUI process; look up WDDM exports.
+    unsafe {
+        let hmod = GetModuleHandleW(PCWSTR(gdi_w.as_ptr())).ok()?;
+        let enum_sym = GetProcAddress(hmod, PCSTR(c"D3DKMTEnumAdapters2".as_ptr().cast()))?;
+        let query_sym = GetProcAddress(hmod, PCSTR(c"D3DKMTQueryAdapterInfo".as_ptr().cast()))?;
+        let close_sym = GetProcAddress(hmod, PCSTR(c"D3DKMTCloseAdapter".as_ptr().cast()))?;
+
+        let fn_enum: FnEnumAdapters2 = std::mem::transmute(enum_sym);
+        let fn_query: FnQueryAdapterInfo = std::mem::transmute(query_sym);
+        let fn_close: FnCloseAdapter = std::mem::transmute(close_sym);
+
+        let mut en = D3dKmtEnumAdapters2 {
+            num_adapters: 0,
+            p_adapters: std::ptr::null_mut(),
+        };
+        if fn_enum(&mut en) != 0 || en.num_adapters == 0 {
+            return None;
+        }
+        let mut adapters = vec![D3dKmtAdapterInfo::default(); en.num_adapters as usize];
+        en.p_adapters = adapters.as_mut_ptr();
+        if fn_enum(&mut en) != 0 {
+            return None;
+        }
+
+        let mut best_temp: Option<f32> = None;
+        for info in adapters.iter().take(en.num_adapters as usize) {
+            let mut perf = D3dKmtAdapterPerfData::default();
+            let mut q = D3dKmtQueryAdapterInfo {
+                h_adapter: info.h_adapter,
+                kind: KMTQAITYPE_ADAPTERPERFDATA,
+                p_private_driver_data: (&mut perf as *mut D3dKmtAdapterPerfData).cast::<c_void>(),
+                private_driver_data_size: std::mem::size_of::<D3dKmtAdapterPerfData>() as u32,
+            };
+            if fn_query(&mut q) == 0 && perf.temperature > 0 {
+                let celsius = perf.temperature as f32 / 10.0;
+                if (5.0..=130.0).contains(&celsius) && best_temp.is_none_or(|b| celsius > b) {
+                    best_temp = Some(celsius);
+                }
+            }
+            let close = D3dKmtCloseAdapter {
+                h_adapter: info.h_adapter,
+            };
+            let _ = fn_close(&close);
+        }
+        best_temp
+    }
+}
+
+#[cfg(not(windows))]
+pub fn probe_gpu_temp_d3dkmt() -> Option<f32> {
+    None
+}

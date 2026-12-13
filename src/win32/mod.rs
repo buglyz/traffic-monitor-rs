@@ -347,3 +347,18 @@ fn read_hkcu_dword(subkey: &str, value_name: &str) -> Option<u32> {
     let _ = unsafe { RegCloseKey(hkey) };
     ok.then_some(data)
 }
+
+/// Ask Windows to reclaim one-time startup/dialog pages from this process's working set.
+#[cfg(windows)]
+pub fn trim_working_set() {
+    use windows::Win32::System::Memory::SetProcessWorkingSetSize;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+
+    // SAFETY: Standard Win32 hint (-1, -1) to trim unused pages from current process working set.
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn trim_working_set() {}

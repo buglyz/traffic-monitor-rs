@@ -247,6 +247,9 @@ mod win {
             plugins: &PluginManager,
         ) {
             if !cfg.floating.visible || self.hidden_by_fullscreen {
+                if !cfg.floating.visible {
+                    self.surface = None;
+                }
                 return;
             }
             let dpi = get_window_dpi(self.hwnd);

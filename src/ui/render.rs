@@ -89,6 +89,24 @@ mod gdi {
         }
     }
 
+    struct GdiMaskSurface {
+        dc: HDC,
+        bmp: HBITMAP,
+        old: HGDIOBJ,
+        pixels: *mut u8,
+    }
+
+    impl Drop for GdiMaskSurface {
+        fn drop(&mut self) {
+            // SAFETY: Releases GDI mask DIB and DC owned by this fallback buffer.
+            unsafe {
+                SelectObject(self.dc, self.old);
+                let _ = DeleteObject(self.bmp);
+                let _ = DeleteDC(self.dc);
+            }
+        }
+    }
+
     /// 32-bit Premultiplied BGRA surface supporting true per-pixel alpha via `UpdateLayeredWindow`.
     pub struct LayeredSurface {
         width: i32,
@@ -97,10 +115,7 @@ mod gdi {
         bitmap: HBITMAP,
         old_obj: HGDIOBJ,
         pixels: *mut u8,
-        mask_dc: HDC,
-        mask_bmp: HBITMAP,
-        mask_old: HGDIOBJ,
-        mask_pixels: *mut u8,
+        mask: Option<GdiMaskSurface>,
     }
 
     impl LayeredSurface {
@@ -109,17 +124,6 @@ mod gdi {
                 return None;
             }
             let (mem_dc, bitmap, old_obj, pixels) = create_top_down_dib(width, height)?;
-            let Some((mask_dc, mask_bmp, mask_old, mask_pixels)) =
-                create_top_down_dib(width, height)
-            else {
-                // SAFETY: Clean up main DIB if mask DIB fails.
-                unsafe {
-                    SelectObject(mem_dc, old_obj);
-                    let _ = DeleteObject(bitmap);
-                    let _ = DeleteDC(mem_dc);
-                }
-                return None;
-            };
             Some(Self {
                 width,
                 height,
@@ -127,10 +131,7 @@ mod gdi {
                 bitmap,
                 old_obj,
                 pixels,
-                mask_dc,
-                mask_bmp,
-                mask_old,
-                mask_pixels,
+                mask: None,
             })
         }
 
@@ -152,10 +153,17 @@ mod gdi {
             unsafe { std::slice::from_raw_parts_mut(self.pixels, len) }
         }
 
-        fn mask_buf_mut(&mut self) -> &mut [u8] {
-            let len = (self.width as usize) * (self.height as usize) * 4;
-            // SAFETY: `self.mask_pixels` points to `width * height * 4` bytes owned by `self.mask_bmp`.
-            unsafe { std::slice::from_raw_parts_mut(self.mask_pixels, len) }
+        fn ensure_mask(&mut self) -> Option<(HDC, *mut u8)> {
+            if self.mask.is_none() {
+                let (dc, bmp, old, pixels) = create_top_down_dib(self.width, self.height)?;
+                self.mask = Some(GdiMaskSurface {
+                    dc,
+                    bmp,
+                    old,
+                    pixels,
+                });
+            }
+            self.mask.as_ref().map(|m| (m.dc, m.pixels))
         }
 
         /// Clear entire canvas to transparent (`hit_testable=true` sets alpha=1 for Win11 taskbar).
@@ -361,9 +369,14 @@ mod gdi {
                 return;
             }
 
+            let Some((mask_dc, mask_pixels)) = self.ensure_mask() else {
+                return;
+            };
             let stride = self.width;
+            let len = (self.width as usize) * (self.height as usize) * 4;
             {
-                let mask = self.mask_buf_mut();
+                // SAFETY: `mask_pixels` points to `len` bytes owned by `self.mask`.
+                let mask = unsafe { std::slice::from_raw_parts_mut(mask_pixels, len) };
                 for py in y0..y1 {
                     let row_start = ((py * stride + x0) * 4) as usize;
                     let row_end = ((py * stride + x1) * 4) as usize;
@@ -372,22 +385,21 @@ mod gdi {
             }
 
             let mut draw_rect = rect;
-            // SAFETY: `self.mask_dc` and `font` are valid GDI handles.
+            // SAFETY: `mask_dc` and `font` are valid GDI handles.
             unsafe {
-                let old_font = SelectObject(self.mask_dc, font);
-                SetBkMode(self.mask_dc, TRANSPARENT);
-                SetTextColor(self.mask_dc, COLORREF(0x00FF_FFFF));
-                let _ = DrawTextW(self.mask_dc, &mut wide, &mut draw_rect, flags);
-                SelectObject(self.mask_dc, old_font);
+                let old_font = SelectObject(mask_dc, font);
+                SetBkMode(mask_dc, TRANSPARENT);
+                SetTextColor(mask_dc, COLORREF(0x00FF_FFFF));
+                let _ = DrawTextW(mask_dc, &mut wide, &mut draw_rect, flags);
+                SelectObject(mask_dc, old_font);
             }
 
             let (r, g, b) = split_colorref(colorref);
-            let len = (self.width as usize) * (self.height as usize) * 4;
             // SAFETY: `pixels` and `mask_pixels` are distinct non-overlapping DIB allocations.
             let (dst, mask) = unsafe {
                 (
                     std::slice::from_raw_parts_mut(self.pixels, len),
-                    std::slice::from_raw_parts(self.mask_pixels, len),
+                    std::slice::from_raw_parts(mask_pixels, len),
                 )
             };
 
@@ -415,10 +427,12 @@ mod gdi {
             colorref: u32,
             align: TextHAlign,
         ) {
+            let w = self.width;
+            let h = self.height;
             if draw_text_dwrite(
-                self.mem_dc,
-                self.width,
-                self.height,
+                self.buf_mut(),
+                w,
+                h,
                 font_info,
                 dpi,
                 text,
@@ -550,14 +564,12 @@ mod gdi {
 
     impl Drop for LayeredSurface {
         fn drop(&mut self) {
-            // SAFETY: Releases both DIB sections and memory DCs owned by this surface.
+            self.mask = None;
+            // SAFETY: Releases main DIB section and memory DC owned by this surface.
             unsafe {
                 SelectObject(self.mem_dc, self.old_obj);
                 let _ = DeleteObject(self.bitmap);
                 let _ = DeleteDC(self.mem_dc);
-                SelectObject(self.mask_dc, self.mask_old);
-                let _ = DeleteObject(self.mask_bmp);
-                let _ = DeleteDC(self.mask_dc);
             }
         }
     }

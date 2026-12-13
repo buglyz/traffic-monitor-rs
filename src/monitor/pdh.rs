@@ -4,6 +4,7 @@ pub struct HardwareMetrics {
     pub cpu_freq_mhz: f32,
     pub gpu_percent: f32,
     pub disk_percent: f32,
+    pub cpu_temp_c: Option<f32>,
 }
 
 #[cfg(windows)]
@@ -23,12 +24,15 @@ mod inner {
         cpu_perf_pct: Option<isize>,
         disk_time: Option<isize>,
         gpu_3d: Option<isize>,
+        thermal_hp: Option<isize>,
+        thermal_std: Option<isize>,
         active_mask: u8,
     }
 
     const MASK_CPU_FREQ: u8 = 1 << 0;
     const MASK_DISK: u8 = 1 << 1;
     const MASK_GPU: u8 = 1 << 2;
+    const MASK_CPU_TEMP: u8 = 1 << 3;
 
     impl PdhMonitor {
         pub fn new() -> Self {
@@ -38,6 +42,8 @@ mod inner {
                 cpu_perf_pct: None,
                 disk_time: None,
                 gpu_3d: None,
+                thermal_hp: None,
+                thermal_std: None,
                 active_mask: 0,
             }
         }
@@ -75,6 +81,13 @@ mod inner {
                 self.gpu_3d =
                     add_counter(query, r"\GPU Engine(*engtype_3D)\Utilization Percentage");
             }
+            if (want_mask & MASK_CPU_TEMP) != 0 {
+                self.thermal_hp = add_counter(
+                    query,
+                    r"\Thermal Zone Information(*)\High Precision Temperature",
+                );
+                self.thermal_std = add_counter(query, r"\Thermal Zone Information(*)\Temperature");
+            }
 
             // Prime the first PDH sample so subsequent reads have valid rate deltas.
             // SAFETY: `query` was opened successfully above.
@@ -93,6 +106,8 @@ mod inner {
             self.cpu_perf_pct = None;
             self.disk_time = None;
             self.gpu_3d = None;
+            self.thermal_hp = None;
+            self.thermal_std = None;
             self.active_mask = 0;
         }
 
@@ -101,6 +116,7 @@ mod inner {
             want_cpu_freq: bool,
             want_disk: bool,
             want_gpu: bool,
+            want_cpu_temp: bool,
         ) -> HardwareMetrics {
             let mut mask = 0u8;
             if want_cpu_freq {
@@ -111,6 +127,9 @@ mod inner {
             }
             if want_gpu {
                 mask |= MASK_GPU;
+            }
+            if want_cpu_temp {
+                mask |= MASK_CPU_TEMP;
             }
             self.ensure_counters(mask);
             if self.query == 0 {
@@ -142,10 +161,19 @@ mod inner {
                 .map(|v| v.clamp(0.0, 100.0) as f32)
                 .unwrap_or(0.0);
 
+            let cpu_temp_c = self
+                .thermal_hp
+                .and_then(|c| read_wildcard_thermal_c(c, true))
+                .or_else(|| {
+                    self.thermal_std
+                        .and_then(|c| read_wildcard_thermal_c(c, false))
+                });
+
             HardwareMetrics {
                 cpu_freq_mhz,
                 gpu_percent,
                 disk_percent,
+                cpu_temp_c,
             }
         }
     }
@@ -222,6 +250,59 @@ mod inner {
         }
         sum
     }
+
+    fn read_wildcard_thermal_c(counter: isize, high_precision: bool) -> Option<f32> {
+        let mut buffer_size: u32 = 0;
+        let mut item_count: u32 = 0;
+        // SAFETY: Querying required buffer size with null output buffer.
+        let first = unsafe {
+            PdhGetFormattedCounterArrayW(
+                counter,
+                PDH_FMT_DOUBLE,
+                &mut buffer_size,
+                &mut item_count,
+                None,
+            )
+        };
+        if first != PDH_MORE_DATA || buffer_size == 0 {
+            return None;
+        }
+        let mut raw = vec![0u8; buffer_size as usize];
+        let ptr = raw.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+        // SAFETY: `raw` matches `buffer_size` returned by PDH.
+        let status = unsafe {
+            PdhGetFormattedCounterArrayW(
+                counter,
+                PDH_FMT_DOUBLE,
+                &mut buffer_size,
+                &mut item_count,
+                Some(ptr),
+            )
+        };
+        if status != 0 || item_count == 0 {
+            return None;
+        }
+        // SAFETY: `ptr` holds `item_count` valid formatted items within `raw`.
+        let items = unsafe { std::slice::from_raw_parts(ptr, item_count as usize) };
+        for item in items {
+            // SAFETY: `PDH_FMT_DOUBLE` populates `doubleValue`.
+            let v = unsafe { item.FmtValue.Anonymous.doubleValue };
+            if !v.is_finite() {
+                continue;
+            }
+            let celsius = if high_precision && v > 2731.0 {
+                (v as f32 / 10.0) - 273.15
+            } else if !high_precision && v > 273.0 {
+                v as f32 - 273.15
+            } else {
+                continue;
+            };
+            if (5.0..=130.0).contains(&celsius) {
+                return Some(celsius);
+            }
+        }
+        None
+    }
 }
 
 #[cfg(not(windows))]
@@ -240,6 +321,7 @@ mod inner {
             _want_cpu_freq: bool,
             _want_disk: bool,
             _want_gpu: bool,
+            _want_cpu_temp: bool,
         ) -> HardwareMetrics {
             HardwareMetrics::default()
         }

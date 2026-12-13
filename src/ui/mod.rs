@@ -61,7 +61,7 @@ mod app {
     };
     use crate::win32::{
         current_module, get_window_dpi, is_foreground_fullscreen, is_system_light_theme,
-        open_task_manager, open_url_or_file, to_wide, windows_theme_color,
+        open_task_manager, open_url_or_file, to_wide, trim_working_set, windows_theme_color,
     };
 
     const CONTROLLER_CLASS: &str = "TrafficMonitorRsController";
@@ -193,6 +193,7 @@ mod app {
             alerts: AlertState::default(),
         };
         controller.tick_and_render();
+        trim_working_set();
 
         let interval = controller.cfg.general.refresh_interval_ms;
         APP.with(|cell| *cell.borrow_mut() = Some(controller));
@@ -552,6 +553,7 @@ mod app {
                         active_luid,
                         self.started_at.elapsed().as_secs(),
                     );
+                    trim_working_set();
                 }
                 ID_ALWAYS_ON_TOP => {
                     self.cfg.floating.always_on_top = !self.cfg.floating.always_on_top;
@@ -602,18 +604,22 @@ mod app {
                         self.skin = new_skin;
                         self.apply_config_and_save();
                     }
+                    trim_working_set();
                 }
                 ID_CHANGE_NOTIFY_ICON => {
                     if show_icon_select_dialog(self.hwnd, &mut self.cfg) {
                         self.apply_config_and_save();
                     }
+                    trim_working_set();
                 }
                 ID_TRAFFIC_HISTORY => {
                     show_history_dialog(self.hwnd, &self.monitor.history);
+                    trim_working_set();
                 }
                 ID_PLUGIN_MANAGE => {
                     show_plugin_manager_dialog(self.hwnd, &self.plugins);
                     self.tick_and_render();
+                    trim_working_set();
                 }
                 ID_DISPLAY_SETTINGS => {
                     let pitems: Vec<(String, String)> = self
@@ -625,6 +631,7 @@ mod app {
                     if show_set_item_order_dialog(self.hwnd, &mut self.cfg, &pitems) {
                         self.apply_config_and_save();
                     }
+                    trim_working_set();
                 }
                 ID_OPTIONS | ID_OPTIONS2 => {
                     let init_tab = if cmd as u16 == ID_OPTIONS2 { 1 } else { 0 };
@@ -651,6 +658,7 @@ mod app {
                     ) {
                         self.apply_config_and_save();
                     }
+                    trim_working_set();
                 }
                 ID_OPEN_TASK_MANAGER => open_task_manager(),
                 ID_HELP => open_url_or_file(
