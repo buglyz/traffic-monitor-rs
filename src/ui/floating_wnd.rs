@@ -386,15 +386,15 @@ mod win {
                     };
                     let value = entry.value_text();
                     surface.draw_skin_text(
-                    &cfg.floating.public.font,
-                    dpi,
-                    self.font,
-                    &label,
-                    &value,
-                    rect,
-                    color,
-                    item_lay.align,
-                );
+                        &cfg.floating.public.font,
+                        dpi,
+                        self.font,
+                        &label,
+                        &value,
+                        rect,
+                        color,
+                        item_lay.align,
+                    );
                 }
             }
 
