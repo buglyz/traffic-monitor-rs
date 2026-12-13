@@ -809,8 +809,14 @@ mod tests {
         assert_eq!(cfg.taskbar.window_offset_top, 20);
         assert_eq!(cfg.taskbar.window_offset_left, -800);
         assert_eq!(cfg.taskbar.digits_number, 7);
-        assert_eq!(cfg.taskbar.dark_default_style, TASKBAR_DEFAULT_STYLE_NUM - 1);
-        assert_eq!(cfg.taskbar.light_default_style, TASKBAR_DEFAULT_STYLE_NUM - 1);
+        assert_eq!(
+            cfg.taskbar.dark_default_style,
+            TASKBAR_DEFAULT_STYLE_NUM - 1
+        );
+        assert_eq!(
+            cfg.taskbar.light_default_style,
+            TASKBAR_DEFAULT_STYLE_NUM - 1
+        );
         assert_eq!(&cfg.taskbar.item_order[..2], &[5, 1]);
         assert_eq!(cfg.taskbar.item_order.len(), DisplayItem::ALL.len());
         assert_eq!(

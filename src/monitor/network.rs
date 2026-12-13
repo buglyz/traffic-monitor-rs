@@ -345,11 +345,7 @@ mod tests {
             adapter(2, true, "192.0.2.2"),
             adapter(3, false, "192.0.2.3"),
         ];
-        let deltas = HashMap::from([
-            (1, (20, 30)),
-            (2, (60, 50)),
-            (3, (1000, 1000)),
-        ]);
+        let deltas = HashMap::from([(1, (20, 30)), (2, (60, 50)), (3, (1000, 1000))]);
         let mut monitor = NetworkMonitor::new();
 
         assert_eq!(monitor.pick_auto_adapter(&adapters, &deltas), Some(2));
@@ -358,14 +354,14 @@ mod tests {
 
     #[test]
     fn auto_selection_keeps_live_adapter_when_idle() {
-        let adapters = [
-            adapter(1, true, "192.0.2.1"),
-            adapter(2, true, ""),
-        ];
+        let adapters = [adapter(1, true, "192.0.2.1"), adapter(2, true, "")];
         let mut monitor = NetworkMonitor::new();
         monitor.auto_selected_luid = Some(2);
 
-        assert_eq!(monitor.pick_auto_adapter(&adapters, &HashMap::new()), Some(2));
+        assert_eq!(
+            monitor.pick_auto_adapter(&adapters, &HashMap::new()),
+            Some(2)
+        );
     }
 
     #[test]
@@ -377,6 +373,9 @@ mod tests {
         ];
         let mut monitor = NetworkMonitor::new();
 
-        assert_eq!(monitor.pick_auto_adapter(&adapters, &HashMap::new()), Some(3));
+        assert_eq!(
+            monitor.pick_auto_adapter(&adapters, &HashMap::new()),
+            Some(3)
+        );
     }
 }
