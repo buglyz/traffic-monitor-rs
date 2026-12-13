@@ -23,46 +23,96 @@ mod inner {
         cpu_perf_pct: Option<isize>,
         disk_time: Option<isize>,
         gpu_3d: Option<isize>,
+        active_mask: u8,
     }
+
+    const MASK_CPU_FREQ: u8 = 1 << 0;
+    const MASK_DISK: u8 = 1 << 1;
+    const MASK_GPU: u8 = 1 << 2;
 
     impl PdhMonitor {
         pub fn new() -> Self {
+            Self {
+                query: 0,
+                cpu_freq: None,
+                cpu_perf_pct: None,
+                disk_time: None,
+                gpu_3d: None,
+                active_mask: 0,
+            }
+        }
+
+        fn ensure_counters(&mut self, want_mask: u8) {
+            if want_mask == self.active_mask {
+                return;
+            }
+            if want_mask == 0 {
+                self.close();
+                return;
+            }
+            // Rebuild query with only the actually requested counters to minimize PDH memory/CPU.
+            self.close();
             let mut query: isize = 0;
             // SAFETY: Passing null datasource opens a real-time PDH query handle.
             let status = unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut query) };
             if status != 0 || query == 0 {
-                return Self {
-                    query: 0,
-                    cpu_freq: None,
-                    cpu_perf_pct: None,
-                    disk_time: None,
-                    gpu_3d: None,
-                };
+                self.active_mask = want_mask;
+                return;
             }
 
-            let cpu_freq =
-                add_counter(query, r"\Processor Information(_Total)\Processor Frequency");
-            let cpu_perf_pct = add_counter(
-                query,
-                r"\Processor Information(_Total)\% Processor Performance",
-            );
-            let disk_time = add_counter(query, r"\PhysicalDisk(_Total)\% Disk Time");
-            let gpu_3d = add_counter(query, r"\GPU Engine(*engtype_3D)\Utilization Percentage");
+            if (want_mask & MASK_CPU_FREQ) != 0 {
+                self.cpu_freq =
+                    add_counter(query, r"\Processor Information(_Total)\Processor Frequency");
+                self.cpu_perf_pct = add_counter(
+                    query,
+                    r"\Processor Information(_Total)\% Processor Performance",
+                );
+            }
+            if (want_mask & MASK_DISK) != 0 {
+                self.disk_time = add_counter(query, r"\PhysicalDisk(_Total)\% Disk Time");
+            }
+            if (want_mask & MASK_GPU) != 0 {
+                self.gpu_3d =
+                    add_counter(query, r"\GPU Engine(*engtype_3D)\Utilization Percentage");
+            }
 
             // Prime the first PDH sample so subsequent reads have valid rate deltas.
             // SAFETY: `query` was opened successfully above.
             let _ = unsafe { PdhCollectQueryData(query) };
-
-            Self {
-                query,
-                cpu_freq,
-                cpu_perf_pct,
-                disk_time,
-                gpu_3d,
-            }
+            self.query = query;
+            self.active_mask = want_mask;
         }
 
-        pub fn sample(&mut self) -> HardwareMetrics {
+        fn close(&mut self) {
+            if self.query != 0 {
+                // SAFETY: `self.query` is owned exclusively by this struct and closed once.
+                let _ = unsafe { PdhCloseQuery(self.query) };
+                self.query = 0;
+            }
+            self.cpu_freq = None;
+            self.cpu_perf_pct = None;
+            self.disk_time = None;
+            self.gpu_3d = None;
+            self.active_mask = 0;
+        }
+
+        pub fn sample(
+            &mut self,
+            want_cpu_freq: bool,
+            want_disk: bool,
+            want_gpu: bool,
+        ) -> HardwareMetrics {
+            let mut mask = 0u8;
+            if want_cpu_freq {
+                mask |= MASK_CPU_FREQ;
+            }
+            if want_disk {
+                mask |= MASK_DISK;
+            }
+            if want_gpu {
+                mask |= MASK_GPU;
+            }
+            self.ensure_counters(mask);
             if self.query == 0 {
                 return HardwareMetrics::default();
             }
@@ -102,10 +152,7 @@ mod inner {
 
     impl Drop for PdhMonitor {
         fn drop(&mut self) {
-            if self.query != 0 {
-                // SAFETY: `self.query` is owned exclusively by this struct and closed once.
-                let _ = unsafe { PdhCloseQuery(self.query) };
-            }
+            self.close();
         }
     }
 
@@ -188,7 +235,12 @@ mod inner {
             Self
         }
 
-        pub fn sample(&mut self) -> HardwareMetrics {
+        pub fn sample(
+            &mut self,
+            _want_cpu_freq: bool,
+            _want_disk: bool,
+            _want_gpu: bool,
+        ) -> HardwareMetrics {
             HardwareMetrics::default()
         }
     }

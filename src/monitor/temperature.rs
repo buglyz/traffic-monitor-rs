@@ -18,28 +18,49 @@ pub struct TemperatureMonitor {
     latest: Arc<Mutex<TemperatureSnapshot>>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
+    active_wmi: bool,
+    active_nvml: bool,
 }
 
 impl TemperatureMonitor {
-    pub fn start(enabled: bool) -> Self {
-        let latest = Arc::new(Mutex::new(TemperatureSnapshot::default()));
-        let stop = Arc::new(AtomicBool::new(false));
-
-        let worker = if enabled {
-            let latest_bg = Arc::clone(&latest);
-            let stop_bg = Arc::clone(&stop);
-            thread::Builder::new()
-                .name("tm-temp-poller".to_owned())
-                .spawn(move || poll_loop(latest_bg, stop_bg))
-                .ok()
-        } else {
-            None
+    pub fn start(need_wmi: bool, need_nvml: bool) -> Self {
+        let mut monitor = Self {
+            latest: Arc::new(Mutex::new(TemperatureSnapshot::default())),
+            stop: Arc::new(AtomicBool::new(false)),
+            worker: None,
+            active_wmi: false,
+            active_nvml: false,
         };
+        monitor.reconfigure(need_wmi, need_nvml);
+        monitor
+    }
 
-        Self {
-            latest,
-            stop,
-            worker,
+    pub fn reconfigure(&mut self, need_wmi: bool, need_nvml: bool) {
+        if self.active_wmi == need_wmi && self.active_nvml == need_nvml {
+            return;
+        }
+        self.stop_worker();
+        self.active_wmi = need_wmi;
+        self.active_nvml = need_nvml;
+        if let Ok(mut guard) = self.latest.lock() {
+            *guard = TemperatureSnapshot::default();
+        }
+        if !need_wmi && !need_nvml {
+            return;
+        }
+        self.stop = Arc::new(AtomicBool::new(false));
+        let latest_bg = Arc::clone(&self.latest);
+        let stop_bg = Arc::clone(&self.stop);
+        self.worker = thread::Builder::new()
+            .name("tm-temp-poller".to_owned())
+            .spawn(move || poll_loop(latest_bg, stop_bg, need_wmi, need_nvml))
+            .ok();
+    }
+
+    fn stop_worker(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
         }
     }
 
@@ -50,17 +71,74 @@ impl TemperatureMonitor {
 
 impl Drop for TemperatureMonitor {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
+        self.stop_worker();
+    }
+}
+
+#[cfg(windows)]
+enum CachedWmiSource {
+    LhmOhm(wmi::WMIConnection),
+    Cimv2(wmi::WMIConnection),
+    Acpi(wmi::WMIConnection),
+}
+
+#[cfg(windows)]
+impl CachedWmiSource {
+    fn open(com: wmi::COMLibrary) -> Option<Self> {
+        for ns in [r"ROOT\LibreHardwareMonitor", r"ROOT\OpenHardwareMonitor"] {
+            if let Ok(conn) = wmi::WMIConnection::with_namespace_path(ns, com) {
+                let rows: Result<Vec<WmiHardwareSensor>, _> = conn.raw_query(
+                    "SELECT Name, Identifier, Value FROM Sensor WHERE SensorType = 'Temperature'",
+                );
+                if rows.is_ok_and(|r| !r.is_empty()) {
+                    return Some(Self::LhmOhm(conn));
+                }
+            }
+        }
+        if let Ok(conn) = wmi::WMIConnection::new(com) {
+            let mut probe = TemperatureSnapshot::default();
+            query_cimv2_with(&conn, &mut probe);
+            if probe.cpu_c.is_some() {
+                return Some(Self::Cimv2(conn));
+            }
+        }
+        if let Ok(conn) = wmi::WMIConnection::with_namespace_path(r"ROOT\WMI", com) {
+            let mut probe = TemperatureSnapshot::default();
+            query_acpi_with(&conn, &mut probe);
+            if probe.cpu_c.is_some() {
+                return Some(Self::Acpi(conn));
+            }
+        }
+        None
+    }
+
+    fn query(&self, snap: &mut TemperatureSnapshot) {
+        match self {
+            Self::LhmOhm(conn) => query_lhm_or_ohm_with(conn, snap),
+            Self::Cimv2(conn) => query_cimv2_with(conn, snap),
+            Self::Acpi(conn) => query_acpi_with(conn, snap),
         }
     }
 }
 
 #[cfg(windows)]
-fn poll_loop(latest: Arc<Mutex<TemperatureSnapshot>>, stop: Arc<AtomicBool>) {
-    let nvml = NvmlProbe::try_load();
-    let wmi_com = wmi::COMLibrary::new().ok();
+fn poll_loop(
+    latest: Arc<Mutex<TemperatureSnapshot>>,
+    stop: Arc<AtomicBool>,
+    need_wmi: bool,
+    need_nvml: bool,
+) {
+    let nvml = if need_nvml {
+        NvmlProbe::try_load()
+    } else {
+        None
+    };
+    let want_wmi = need_wmi || (need_nvml && nvml.is_none());
+    let wmi_source = if want_wmi {
+        wmi::COMLibrary::new().ok().and_then(CachedWmiSource::open)
+    } else {
+        None
+    };
 
     while !stop.load(Ordering::Relaxed) {
         let mut snap = TemperatureSnapshot::default();
@@ -71,14 +149,8 @@ fn poll_loop(latest: Arc<Mutex<TemperatureSnapshot>>, stop: Arc<AtomicBool>) {
             snap.nvml_gpu_util = util;
         }
 
-        if let Some(com) = wmi_com {
-            query_lhm_or_ohm(com, &mut snap);
-            if snap.cpu_c.is_none() && snap.mainboard_c.is_none() {
-                query_cimv2_thermal_zone(com, &mut snap);
-            }
-            if snap.cpu_c.is_none() && snap.mainboard_c.is_none() {
-                query_acpi_thermal(com, &mut snap);
-            }
+        if let Some(ref src) = wmi_source {
+            src.query(&mut snap);
         }
 
         if let Ok(mut guard) = latest.lock() {
@@ -95,7 +167,13 @@ fn poll_loop(latest: Arc<Mutex<TemperatureSnapshot>>, stop: Arc<AtomicBool>) {
 }
 
 #[cfg(not(windows))]
-fn poll_loop(_latest: Arc<Mutex<TemperatureSnapshot>>, _stop: Arc<AtomicBool>) {}
+fn poll_loop(
+    _latest: Arc<Mutex<TemperatureSnapshot>>,
+    _stop: Arc<AtomicBool>,
+    _need_wmi: bool,
+    _need_nvml: bool,
+) {
+}
 
 #[cfg(windows)]
 #[derive(serde::Deserialize)]
@@ -122,62 +200,50 @@ struct Cimv2ThermalZone {
 }
 
 #[cfg(windows)]
-fn query_lhm_or_ohm(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot) {
-    for ns in [r"ROOT\LibreHardwareMonitor", r"ROOT\OpenHardwareMonitor"] {
-        let Ok(conn) = wmi::WMIConnection::with_namespace_path(ns, com) else {
-            continue;
-        };
-        let Ok(rows): Result<Vec<WmiHardwareSensor>, _> = conn.raw_query(
-            "SELECT Name, Identifier, Value FROM Sensor WHERE SensorType = 'Temperature'",
-        ) else {
-            continue;
-        };
-        if rows.is_empty() {
-            continue;
-        }
-        for row in rows {
-            let Some(val) = row.value else {
-                continue;
-            };
-            if !val.is_finite() || !(1.0..=150.0).contains(&val) {
-                continue;
-            }
-            let ident = row.identifier.unwrap_or_default().to_ascii_lowercase();
-            let name = row.name.unwrap_or_default().to_ascii_lowercase();
-
-            if ident.contains("cpu") || name.contains("cpu") || name.contains("core") {
-                if snap.cpu_c.is_none() || name.contains("package") {
-                    snap.cpu_c = Some(val);
-                }
-            } else if ident.contains("gpu") || name.contains("gpu") {
-                if snap.gpu_c.is_none() || name.contains("core") {
-                    snap.gpu_c = Some(val);
-                }
-            } else if ident.contains("hdd")
-                || ident.contains("nvme")
-                || ident.contains("ssd")
-                || name.contains("drive")
-            {
-                if snap.hdd_c.is_none() {
-                    snap.hdd_c = Some(val);
-                }
-            } else if (ident.contains("lpc")
-                || ident.contains("mainboard")
-                || name.contains("board"))
-                && snap.mainboard_c.is_none()
-            {
-                snap.mainboard_c = Some(val);
-            }
-        }
+fn query_lhm_or_ohm_with(conn: &wmi::WMIConnection, snap: &mut TemperatureSnapshot) {
+    let Ok(rows): Result<Vec<WmiHardwareSensor>, _> = conn
+        .raw_query("SELECT Name, Identifier, Value FROM Sensor WHERE SensorType = 'Temperature'")
+    else {
         return;
+    };
+    for row in rows {
+        let Some(val) = row.value else {
+            continue;
+        };
+        if !val.is_finite() || !(1.0..=150.0).contains(&val) {
+            continue;
+        }
+        let ident = row.identifier.unwrap_or_default().to_ascii_lowercase();
+        let name = row.name.unwrap_or_default().to_ascii_lowercase();
+
+        if ident.contains("cpu") || name.contains("cpu") || name.contains("core") {
+            if snap.cpu_c.is_none() || name.contains("package") {
+                snap.cpu_c = Some(val);
+            }
+        } else if ident.contains("gpu") || name.contains("gpu") {
+            if snap.gpu_c.is_none() || name.contains("core") {
+                snap.gpu_c = Some(val);
+            }
+        } else if ident.contains("hdd")
+            || ident.contains("nvme")
+            || ident.contains("ssd")
+            || name.contains("drive")
+        {
+            if snap.hdd_c.is_none() {
+                snap.hdd_c = Some(val);
+            }
+        } else if (ident.contains("lpc")
+            || ident.contains("mainboard")
+            || name.contains("board"))
+            && snap.mainboard_c.is_none()
+        {
+            snap.mainboard_c = Some(val);
+        }
     }
 }
 
 #[cfg(windows)]
-fn query_cimv2_thermal_zone(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot) {
-    let Ok(conn) = wmi::WMIConnection::new(com) else {
-        return;
-    };
+fn query_cimv2_with(conn: &wmi::WMIConnection, snap: &mut TemperatureSnapshot) {
     let Ok(zones): Result<Vec<Cimv2ThermalZone>, _> = conn.raw_query(
         "SELECT Temperature, HighPrecisionTemperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation",
     ) else {
@@ -206,10 +272,7 @@ fn query_cimv2_thermal_zone(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot
 }
 
 #[cfg(windows)]
-fn query_acpi_thermal(com: wmi::COMLibrary, snap: &mut TemperatureSnapshot) {
-    let Ok(conn) = wmi::WMIConnection::with_namespace_path(r"ROOT\WMI", com) else {
-        return;
-    };
+fn query_acpi_with(conn: &wmi::WMIConnection, snap: &mut TemperatureSnapshot) {
     let Ok(zones): Result<Vec<AcpiThermalZone>, _> =
         conn.raw_query("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature")
     else {

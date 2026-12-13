@@ -353,7 +353,7 @@ impl Default for GeneralConfig {
             cpu_usage_by_pdh: false,
             portable_mode: true,
             refresh_interval_ms: 1000,
-            hardware_monitor_item: HI_CPU | HI_GPU | HI_HDD | HI_MBD,
+            hardware_monitor_item: 0,
             hard_disk_name: String::new(),
             cpu_core_name: String::new(),
             temperature_unit: TemperatureUnit::Celsius,

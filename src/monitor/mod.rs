@@ -7,7 +7,7 @@ pub mod temperature;
 
 use std::path::Path;
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, DisplayItem, HI_CPU, HI_GPU, HI_HDD, HI_MBD};
 
 use self::history::{TrafficHistory, TrafficSummary};
 pub use self::network::AdapterInfo as AdapterSnapshot;
@@ -51,13 +51,39 @@ pub struct SystemMonitor {
     pub latest: MonitorSnapshot,
 }
 
+fn item_displayed(config: &AppConfig, item: DisplayItem) -> bool {
+    (config.taskbar.enabled && config.taskbar.display_items.contains(&item))
+        || (config.floating.visible && config.floating.show_more_info)
+}
+
+fn temperature_requirements(config: &AppConfig) -> (bool, bool) {
+    let hw = config.general.hardware_monitor_item;
+    if hw == 0 {
+        return (false, false);
+    }
+    let n = &config.general.notifications;
+    let need_wmi = ((hw & HI_CPU) != 0
+        && (item_displayed(config, DisplayItem::CpuTemp) || n.cpu_temp_tip_enable))
+        || ((hw & HI_HDD) != 0
+            && (item_displayed(config, DisplayItem::HddTemp) || n.hdd_temp_tip_enable))
+        || ((hw & HI_MBD) != 0
+            && (item_displayed(config, DisplayItem::MainBoardTemp)
+                || n.mainboard_temp_tip_enable));
+    let need_nvml = (hw & HI_GPU) != 0
+        && (item_displayed(config, DisplayItem::GpuTemp)
+            || item_displayed(config, DisplayItem::GpuUsage)
+            || n.gpu_temp_tip_enable);
+    (need_wmi, need_nvml)
+}
+
 impl SystemMonitor {
-    pub fn new(history_path: &Path, enable_temperature: bool) -> Self {
+    pub fn new(history_path: &Path, config: &AppConfig) -> Self {
+        let (need_wmi, need_nvml) = temperature_requirements(config);
         Self {
             network: NetworkMonitor::new(),
             system: SystemUsageMonitor::new(),
             pdh: PdhMonitor::new(),
-            temperatures: TemperatureMonitor::start(enable_temperature),
+            temperatures: TemperatureMonitor::start(need_wmi, need_nvml),
             history: TrafficHistory::load_from(history_path),
             latest: MonitorSnapshot::default(),
         }
@@ -66,8 +92,15 @@ impl SystemMonitor {
     pub fn tick(&mut self, config: &AppConfig, history_path: &Path) -> &MonitorSnapshot {
         let net = self.network.sample(&config.general.adapter);
         let sys = self.system.sample();
-        let hw = self.pdh.sample();
-        let temps = if config.general.hardware_monitor_item != 0 {
+
+        let want_cpu_freq = item_displayed(config, DisplayItem::CpuFreq);
+        let want_disk = item_displayed(config, DisplayItem::HddUsage);
+        let want_gpu = item_displayed(config, DisplayItem::GpuUsage);
+        let hw = self.pdh.sample(want_cpu_freq, want_disk, want_gpu);
+
+        let (need_wmi, need_nvml) = temperature_requirements(config);
+        self.temperatures.reconfigure(need_wmi, need_nvml);
+        let temps = if need_wmi || need_nvml {
             self.temperatures.snapshot()
         } else {
             TemperatureSnapshot::default()

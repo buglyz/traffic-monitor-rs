@@ -161,7 +161,7 @@ mod app {
         let skin = load_skin_by_name(&AppConfig::skins_dir(), &cfg.floating.skin_name);
         let config_path = AppConfig::config_path();
         let history_path = AppConfig::history_path();
-        let monitor = SystemMonitor::new(&history_path, cfg.general.hardware_monitor_item != 0);
+        let monitor = SystemMonitor::new(&history_path, &cfg);
 
         let plugin_cfg_dir = AppConfig::plugin_config_dir();
         let mut plugins = PluginManager::new(&plugin_cfg_dir);
