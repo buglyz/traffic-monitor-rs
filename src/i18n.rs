@@ -152,8 +152,8 @@ pub fn init_language(language_dir: &Path, preferred_bcp47: &str) {
     guard.available.push(zh_info);
     guard.available.push(en_info);
 
-    let want_en = preferred_bcp47.eq_ignore_ascii_case("en-US")
-        || preferred_bcp47.eq_ignore_ascii_case("en");
+    let want_en =
+        preferred_bcp47.eq_ignore_ascii_case("en-US") || preferred_bcp47.eq_ignore_ascii_case("en");
     if !want_en {
         guard.load_ini_str(EMBEDDED_ZH_CN, true);
     }
@@ -207,7 +207,12 @@ pub fn load_menu_text(key: &str) -> String {
     tables()
         .read()
         .ok()
-        .and_then(|g| g.menu.get(key).cloned().or_else(|| g.text.get(key).cloned()))
+        .and_then(|g| {
+            g.menu
+                .get(key)
+                .cloned()
+                .or_else(|| g.text.get(key).cloned())
+        })
         .unwrap_or_else(|| key.to_string())
 }
 
@@ -262,7 +267,8 @@ pub fn translate_menu(hmenu: HMENU) {
                     MF_BYPOSITION | MF_STRING
                 };
                 // SAFETY: Updating menu text in-place while preserving command ID or submenu handle.
-                let _ = unsafe { ModifyMenuW(hmenu, i as u32, flags, cmd_id, PCWSTR(wide.as_ptr())) };
+                let _ =
+                    unsafe { ModifyMenuW(hmenu, i as u32, flags, cmd_id, PCWSTR(wide.as_ptr())) };
             }
         }
         if id == u32::MAX {

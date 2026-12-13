@@ -132,9 +132,16 @@ pub fn calculate_taskbar_layout(
             continue;
         }
         let (label_w, value_w) = if entry.is_custom_draw() {
-            (0, entry.item_width(std::ptr::null_mut(), dpi).max(scale_dpi(24, dpi)))
+            (
+                0,
+                entry
+                    .item_width(std::ptr::null_mut(), dpi)
+                    .max(scale_dpi(24, dpi)),
+            )
         } else {
-            let label = tb.public.plugin_label_for(&entry.item_id, &entry.label_text());
+            let label = tb
+                .public
+                .plugin_label_for(&entry.item_id, &entry.label_text());
             let sample = entry.sample_text();
             (
                 measure_text_width(font, &label),

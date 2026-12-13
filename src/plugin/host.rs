@@ -178,7 +178,9 @@ unsafe extern "C" fn host_get_monitor_value_string(
         MI_CPU_TEMP => format_item_value_for(DisplayItem::CpuTemp, &snap, &cfg, main_wnd),
         MI_GPU_TEMP => format_item_value_for(DisplayItem::GpuTemp, &snap, &cfg, main_wnd),
         MI_HDD_TEMP => format_item_value_for(DisplayItem::HddTemp, &snap, &cfg, main_wnd),
-        MI_MAIN_BOARD_TEMP => format_item_value_for(DisplayItem::MainBoardTemp, &snap, &cfg, main_wnd),
+        MI_MAIN_BOARD_TEMP => {
+            format_item_value_for(DisplayItem::MainBoardTemp, &snap, &cfg, main_wnd)
+        }
         MI_HDD_USAGE => format_item_value_for(DisplayItem::HddUsage, &snap, &cfg, main_wnd),
         MI_CPU_FREQ => format_item_value_for(DisplayItem::CpuFreq, &snap, &cfg, main_wnd),
         MI_TODAY_UP_TRAFFIC => format_bytes(snap.traffic_summary.today.upload_bytes),

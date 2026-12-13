@@ -257,11 +257,8 @@ pub fn copy_text_to_clipboard(owner: HWND, text: &str) -> bool {
         if !ptr.is_null() {
             std::ptr::copy_nonoverlapping(wide.as_ptr().cast::<u8>(), ptr.cast::<u8>(), byte_len);
             let _ = GlobalUnlock(hmem);
-            let ok = SetClipboardData(
-                CF_UNICODETEXT,
-                windows::Win32::Foundation::HANDLE(hmem.0),
-            )
-            .is_ok();
+            let ok = SetClipboardData(CF_UNICODETEXT, windows::Win32::Foundation::HANDLE(hmem.0))
+                .is_ok();
             let _ = CloseClipboard();
             return ok;
         }

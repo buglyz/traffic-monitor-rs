@@ -10,9 +10,7 @@ pub mod taskbar_settings;
 #[allow(dead_code)]
 pub mod helpers {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
-    use windows::Win32::Graphics::Gdi::{
-        CreateSolidBrush, DeleteObject, HBRUSH, InvalidateRect,
-    };
+    use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, HBRUSH, InvalidateRect};
     use windows::Win32::UI::Controls::{
         LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCOLUMNW, LVIF_TEXT, LVITEMW,
         LVM_DELETEALLITEMS, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE,
@@ -39,14 +37,28 @@ pub mod helpers {
         if !icon.0.is_null() {
             // SAFETY: Setting dialog titlebar icons.
             unsafe {
-                let _ = SendMessageW(hwnd, WM_SETICON, WPARAM(ICON_SMALL as usize), LPARAM(icon.0 as isize));
-                let _ = SendMessageW(hwnd, WM_SETICON, WPARAM(ICON_BIG as usize), LPARAM(icon.0 as isize));
+                let _ = SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    WPARAM(ICON_SMALL as usize),
+                    LPARAM(icon.0 as isize),
+                );
+                let _ = SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    WPARAM(ICON_BIG as usize),
+                    LPARAM(icon.0 as isize),
+                );
             }
         }
     }
 
     pub fn set_check(dlg: HWND, id: u16, checked: bool) {
-        let state = if checked { BST_CHECKED_U } else { BST_UNCHECKED_U };
+        let state = if checked {
+            BST_CHECKED_U
+        } else {
+            BST_UNCHECKED_U
+        };
         // SAFETY: Sending BM_SETCHECK to dialog checkbox/radio control.
         unsafe {
             let _ = SendDlgItemMessageW(dlg, i32::from(id), BM_SETCHECK, WPARAM(state), LPARAM(0));
@@ -55,9 +67,8 @@ pub mod helpers {
 
     pub fn get_check(dlg: HWND, id: u16) -> bool {
         // SAFETY: Querying BM_GETCHECK on dialog checkbox/radio control.
-        let res = unsafe {
-            SendDlgItemMessageW(dlg, i32::from(id), BM_GETCHECK, WPARAM(0), LPARAM(0))
-        };
+        let res =
+            unsafe { SendDlgItemMessageW(dlg, i32::from(id), BM_GETCHECK, WPARAM(0), LPARAM(0)) };
         res.0 as usize == BST_CHECKED_U
     }
 
@@ -85,13 +96,17 @@ pub mod helpers {
     }
 
     pub fn get_dlg_i32(dlg: HWND, id: u16, default: i32) -> i32 {
-        get_dlg_text(dlg, id).trim().parse::<i32>().unwrap_or(default)
+        get_dlg_text(dlg, id)
+            .trim()
+            .parse::<i32>()
+            .unwrap_or(default)
     }
 
     pub fn enable_dlg_item(dlg: HWND, id: u16, enable: bool) {
         if let Ok(ctrl) = unsafe { GetDlgItem(dlg, i32::from(id)) } {
             // SAFETY: Enabling or disabling a child control.
-            let _ = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(ctrl, enable) };
+            let _ =
+                unsafe { windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(ctrl, enable) };
         }
     }
 
@@ -109,15 +124,20 @@ pub mod helpers {
                     LPARAM(w.as_ptr() as isize),
                 );
             }
-            let _ = SendDlgItemMessageW(dlg, i32::from(id), CB_SETCURSEL, WPARAM(selected), LPARAM(0));
+            let _ = SendDlgItemMessageW(
+                dlg,
+                i32::from(id),
+                CB_SETCURSEL,
+                WPARAM(selected),
+                LPARAM(0),
+            );
         }
     }
 
     pub fn combo_get_sel(dlg: HWND, id: u16) -> usize {
         // SAFETY: Querying ComboBox current selection.
-        let res = unsafe {
-            SendDlgItemMessageW(dlg, i32::from(id), CB_GETCURSEL, WPARAM(0), LPARAM(0))
-        };
+        let res =
+            unsafe { SendDlgItemMessageW(dlg, i32::from(id), CB_GETCURSEL, WPARAM(0), LPARAM(0)) };
         res.0.max(0) as usize
     }
 
@@ -125,7 +145,12 @@ pub mod helpers {
         // SAFETY: Configuring SysListView32 extended styles and columns.
         unsafe {
             let ex = LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES;
-            let _ = SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, WPARAM(ex as usize), LPARAM(ex as isize));
+            let _ = SendMessageW(
+                lv,
+                LVM_SETEXTENDEDLISTVIEWSTYLE,
+                WPARAM(ex as usize),
+                LPARAM(ex as isize),
+            );
             for (idx, (title, width)) in cols.iter().enumerate() {
                 let mut w = to_wide(title);
                 let col = LVCOLUMNW {

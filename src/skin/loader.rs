@@ -15,7 +15,8 @@ use super::{
 
 const EMBEDDED_DEFAULT_INI: &str = include_str!("../../assets/skins/0默认皮肤/skin.ini");
 const EMBEDDED_DEFAULT_BG_S: &[u8] = include_bytes!("../../assets/skins/0默认皮肤/background.png");
-const EMBEDDED_DEFAULT_BG_L: &[u8] = include_bytes!("../../assets/skins/0默认皮肤/background_l.png");
+const EMBEDDED_DEFAULT_BG_L: &[u8] =
+    include_bytes!("../../assets/skins/0默认皮肤/background_l.png");
 
 /// List all valid skin folder names inside `skins_dir` sorted alphabetically (upstream `CSkinManager`).
 pub fn list_available_skins(skins_dir: &Path) -> Vec<String> {
@@ -23,7 +24,8 @@ pub fn list_available_skins(skins_dir: &Path) -> Vec<String> {
     if let Ok(entries) = fs::read_dir(skins_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() && (path.join("skin.xml").exists() || path.join("skin.ini").exists())
+            if path.is_dir()
+                && (path.join("skin.xml").exists() || path.join("skin.ini").exists())
                 && let Some(name) = path.file_name().and_then(|n| n.to_str())
             {
                 names.push(name.to_owned());
@@ -222,8 +224,7 @@ fn parse_xml_skin(
                             info.text_colors = parse_color_list(txt);
                         }
                         "specify_each_item_color" => {
-                            info.specify_each_item_color =
-                                parse_bool(item.text().unwrap_or("0"));
+                            info.specify_each_item_color = parse_bool(item.text().unwrap_or("0"));
                         }
                         "skin_author" => {
                             info.skin_author = item.text().unwrap_or("").trim().to_owned();
@@ -293,8 +294,7 @@ fn parse_xml_skin(
 
     for (node_name, val) in display_text_raw {
         if let Some(di) = DisplayItem::from_xml_node_name(&node_name) {
-            info.display_text
-                .insert(di.ini_key_name().to_owned(), val);
+            info.display_text.insert(di.ini_key_name().to_owned(), val);
         } else if let Some(plugin_id) = plugin_map.get(&node_name) {
             info.display_text.insert(plugin_id.clone(), val);
         }

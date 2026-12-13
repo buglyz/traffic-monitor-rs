@@ -10,9 +10,9 @@ mod win {
     use chrono::{Datelike, Local, NaiveDate};
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, BitBlt, ClientToScreen, CreateCompatibleDC, DT_CENTER, DT_SINGLELINE,
+        BITMAP, BeginPaint, BitBlt, ClientToScreen, CreateCompatibleDC, DT_CENTER, DT_SINGLELINE,
         DT_VCENTER, DeleteDC, EndPaint, GetObjectW, InvalidateRect, PAINTSTRUCT, SRCCOPY,
-        ScreenToClient, SelectObject, BITMAP,
+        ScreenToClient, SelectObject,
     };
     use windows::Win32::UI::Controls::{
         NMHDR, TCIF_TEXT, TCITEMW, TCM_ADJUSTRECT, TCM_GETCURSEL, TCM_INSERTITEMW, TCM_SETCURSEL,
@@ -27,16 +27,17 @@ mod win {
 
     use crate::config::{FontInfo, colorref};
     use crate::i18n::{load_text, translate_dialog};
+    use crate::monitor::AdapterSnapshot;
     use crate::monitor::format::{format_bytes, format_link_speed};
     use crate::monitor::history::{DailyTraffic, HistoryViewType, TrafficHistory};
-    use crate::monitor::AdapterSnapshot;
     use crate::resource::{
-        IDB_ABOUT_BACKGROUND_HD, IDCANCEL, IDC_HISTORY_INFO_LIST, IDC_INDEX_STATIC, IDC_INFO_LIST1,
+        IDB_ABOUT_BACKGROUND_HD, IDC_HISTORY_INFO_LIST, IDC_INDEX_STATIC, IDC_INFO_LIST1,
         IDC_MONTH_COMBO, IDC_MUSICPLAYER2_LINK, IDC_NEXT_BUTTON, IDC_OPENHARDWAREMONITOR_LINK,
         IDC_PREVIOUS_BUTTON, IDC_SIMPLENOTEPAD_LINK, IDC_STATIC_COPYRIGHT, IDC_STATIC_GITEE,
         IDC_STATIC_GITHUB, IDC_STATIC_VERSION, IDC_TAB1, IDC_TINYXML2_LINK, IDC_VIEW_SCALE_COMBO,
-        IDC_VIEW_TYPE_COMBO, IDC_YEAR_COMBO, IDD_ABOUTBOX, IDD_HISTORY_TRAFFIC_CALENDAR_DIALOG,
-        IDD_HISTORY_TRAFFIC_DIALOG, IDD_HISTORY_TRAFFIC_LIST_DIALOG, IDD_NETWORK_INFO_DIALOG, IDOK,
+        IDC_VIEW_TYPE_COMBO, IDC_YEAR_COMBO, IDCANCEL, IDD_ABOUTBOX,
+        IDD_HISTORY_TRAFFIC_CALENDAR_DIALOG, IDD_HISTORY_TRAFFIC_DIALOG,
+        IDD_HISTORY_TRAFFIC_LIST_DIALOG, IDD_NETWORK_INFO_DIALOG, IDOK,
     };
     use crate::ui::dialogs::helpers::{
         combo_get_sel, combo_reset_and_fill, init_rc_dialog, lv_add_row, lv_clear, lv_init_columns,
@@ -45,7 +46,9 @@ mod win {
     use crate::ui::render::{
         create_font_from_info, delete_font, draw_dc_rect_border, draw_dc_text, fill_dc_rect,
     };
-    use crate::win32::{current_module, get_window_dpi, load_bitmap_resource, open_url_or_file, to_wide};
+    use crate::win32::{
+        current_module, get_window_dpi, load_bitmap_resource, open_url_or_file, to_wide,
+    };
 
     // Exact upstream 5-tier traffic heatmap colors (`CommonData.h` lines 35-39)
     const TRAFFIC_COLOR_BLUE: u32 = colorref(0, 183, 238);
@@ -103,7 +106,13 @@ mod win {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
                 if let Ok(lv) = unsafe { GetDlgItem(hwnd, i32::from(IDC_INFO_LIST1)) } {
-                    lv_init_columns(lv, &[(&load_text("IDS_ITEM"), 135), (&load_text("IDS_VALUE"), 240)]);
+                    lv_init_columns(
+                        lv,
+                        &[
+                            (&load_text("IDS_ITEM"), 135),
+                            (&load_text("IDS_VALUE"), 240),
+                        ],
+                    );
                 }
                 refresh_net_info(hwnd);
                 1
@@ -154,7 +163,11 @@ mod win {
         };
         lv_clear(lv);
         NET_INFO.with(|s| {
-            let Some(st) = s.borrow().as_ref().map(|x| (x.adapters.clone(), x.index, x.elapsed_secs)) else {
+            let Some(st) = s
+                .borrow()
+                .as_ref()
+                .map(|x| (x.adapters.clone(), x.index, x.elapsed_secs))
+            else {
                 return;
             };
             let (adapters, idx, elapsed) = st;
@@ -174,7 +187,10 @@ mod win {
             let sec = elapsed % 60;
             let rows = [
                 (load_text("IDS_INTERFACE_NAME"), a.alias.clone()),
-                (load_text("IDS_INTERFACE_DESCRIPTION"), a.description.clone()),
+                (
+                    load_text("IDS_INTERFACE_DESCRIPTION"),
+                    a.description.clone(),
+                ),
                 (load_text("IDS_SPEED"), format_link_speed(a.link_speed_bps)),
                 (
                     load_text("IDS_ADAPTER_PHYSICAL_ADDRESS"),
@@ -306,7 +322,10 @@ mod win {
                             WPARAM(0),
                             LPARAM((&mut cr as *mut RECT) as isize),
                         );
-                        let mut pt = POINT { x: cr.left, y: cr.top };
+                        let mut pt = POINT {
+                            x: cr.left,
+                            y: cr.top,
+                        };
                         let _ = ClientToScreen(tab, &mut pt);
                         let _ = ScreenToClient(hwnd, &mut pt);
                         let w = (cr.right - cr.left).max(100);
@@ -331,14 +350,21 @@ mod win {
             WM_NOTIFY => {
                 let nm = unsafe { &*(lparam.0 as *const NMHDR) };
                 if nm.idFrom == usize::from(IDC_TAB1) && nm.code == TCN_SELCHANGE {
-                    let sel = unsafe { SendMessageW(nm.hwndFrom, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }
-                        .0
-                        .max(0) as usize;
+                    let sel =
+                        unsafe { SendMessageW(nm.hwndFrom, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }
+                            .0
+                            .max(0) as usize;
                     HIST_STATE.with(|s| {
                         if let Some(st) = s.borrow().as_ref() {
                             unsafe {
-                                let _ = ShowWindow(st.pages[0], if sel == 0 { SW_SHOW } else { SW_HIDE });
-                                let _ = ShowWindow(st.pages[1], if sel == 1 { SW_SHOW } else { SW_HIDE });
+                                let _ = ShowWindow(
+                                    st.pages[0],
+                                    if sel == 0 { SW_SHOW } else { SW_HIDE },
+                                );
+                                let _ = ShowWindow(
+                                    st.pages[1],
+                                    if sel == 1 { SW_SHOW } else { SW_HIDE },
+                                );
                             }
                         }
                     });
@@ -367,7 +393,12 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
-                combo_reset_and_fill(hwnd, IDC_VIEW_TYPE_COMBO, &["日视图", "周视图", "月视图", "季视图", "年视图"], 0);
+                combo_reset_and_fill(
+                    hwnd,
+                    IDC_VIEW_TYPE_COMBO,
+                    &["日视图", "周视图", "月视图", "季视图", "年视图"],
+                    0,
+                );
                 combo_reset_and_fill(hwnd, IDC_VIEW_SCALE_COMBO, &["线性比例", "对数比例"], 0);
                 if let Ok(lv) = unsafe { GetDlgItem(hwnd, i32::from(IDC_HISTORY_INFO_LIST)) } {
                     lv_init_columns(
@@ -443,7 +474,9 @@ mod win {
                 let years: Vec<String> = ((cur_y - 5)..=cur_y).map(|y| y.to_string()).collect();
                 let y_refs: Vec<&str> = years.iter().map(String::as_str).collect();
                 combo_reset_and_fill(hwnd, IDC_YEAR_COMBO, &y_refs, years.len() - 1);
-                let months = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
+                let months = [
+                    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+                ];
                 combo_reset_and_fill(hwnd, IDC_MONTH_COMBO, &months, (today.month() - 1) as usize);
                 1
             }
@@ -521,7 +554,14 @@ mod win {
         let header_h = (20 * dpi) / 96;
         let cell_h = ((grid_h - header_h) / 6).max(16);
 
-        let font = create_font_from_info(&FontInfo { name: "微软雅黑".to_owned(), size: 8, ..FontInfo::default() }, dpi);
+        let font = create_font_from_info(
+            &FontInfo {
+                name: "微软雅黑".to_owned(),
+                size: 8,
+                ..FontInfo::default()
+            },
+            dpi,
+        );
         let flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
 
         let weekdays = [
@@ -545,7 +585,11 @@ mod win {
         }
 
         HIST_STATE.with(|s| {
-            let Some((history, year, month)) = s.borrow().as_ref().map(|x| (x.history.clone(), x.cal_year, x.cal_month)) else {
+            let Some((history, year, month)) = s
+                .borrow()
+                .as_ref()
+                .map(|x| (x.history.clone(), x.cal_year, x.cal_month))
+            else {
                 return;
             };
             let Some(first_day) = NaiveDate::from_ymd_opt(year, month, 1) else {
@@ -688,7 +732,9 @@ mod win {
                         1
                     }
                     IDC_OPENHARDWAREMONITOR_LINK => {
-                        open_url_or_file("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor");
+                        open_url_or_file(
+                            "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor",
+                        );
                         1
                     }
                     IDC_TINYXML2_LINK => {

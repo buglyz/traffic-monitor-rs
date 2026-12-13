@@ -10,8 +10,8 @@ mod win {
         SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::UI::Controls::{
-        TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTTOOLINFOW, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
-        TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX,
+        TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
+        TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -30,9 +30,7 @@ mod win {
     use crate::monitor::MonitorSnapshot;
     use crate::monitor::format::{format_bytes, format_item_value_for};
     use crate::plugin::PluginManager;
-    use crate::plugin::abi::{
-        MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
-    };
+    use crate::plugin::abi::{MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP};
     use crate::plugin::drawer::GdiPluginDrawer;
 
     const MF_MAIN_WND: i32 = 0;
@@ -71,14 +69,22 @@ mod win {
 
     pub fn take_last_clicked_plugin() -> Option<String> {
         BRIDGE
-            .try_with(|b| b.try_borrow().ok().and_then(|g| g.last_clicked_plugin.clone()))
+            .try_with(|b| {
+                b.try_borrow()
+                    .ok()
+                    .and_then(|g| g.last_clicked_plugin.clone())
+            })
             .ok()
             .flatten()
     }
 
     pub fn take_last_mouse_event() -> Option<(String, i32, i32, i32)> {
         BRIDGE
-            .try_with(|b| b.try_borrow_mut().ok().and_then(|mut g| g.last_mouse_event.take()))
+            .try_with(|b| {
+                b.try_borrow_mut()
+                    .ok()
+                    .and_then(|mut g| g.last_mouse_event.take())
+            })
             .ok()
             .flatten()
     }
@@ -233,7 +239,13 @@ mod win {
         }
 
         /// Direct port of `CSkinFile::DrawInfo` + `CSkinFile::DrawItemsInfo` + tooltip update.
-        pub fn render(&mut self, cfg: &AppConfig, snap: &MonitorSnapshot, skin: &SkinFile, plugins: &PluginManager) {
+        pub fn render(
+            &mut self,
+            cfg: &AppConfig,
+            snap: &MonitorSnapshot,
+            skin: &SkinFile,
+            plugins: &PluginManager,
+        ) {
             if !cfg.floating.visible || self.hidden_by_fullscreen {
                 return;
             }
@@ -256,7 +268,9 @@ mod win {
                         0,
                         w,
                         h,
-                        SWP_NOMOVE | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
+                        SWP_NOMOVE
+                            | SWP_NOACTIVATE
+                            | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
                     );
                 }
             }
@@ -580,7 +594,9 @@ mod win {
                     y,
                     0,
                     0,
-                    SWP_NOSIZE | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
+                    SWP_NOSIZE
+                        | SWP_NOACTIVATE
+                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
                 );
             }
         }
@@ -639,7 +655,12 @@ mod win {
                     if !owner.0.is_null() {
                         // SAFETY: Notifying owner of plugin mouse click.
                         let _ = unsafe {
-                            SendMessageW(owner, WM_FLOATING_PLUGIN_CLICK, WPARAM(MF_MAIN_WND as usize), LPARAM(hwnd.0 as isize))
+                            SendMessageW(
+                                owner,
+                                WM_FLOATING_PLUGIN_CLICK,
+                                WPARAM(MF_MAIN_WND as usize),
+                                LPARAM(hwnd.0 as isize),
+                            )
                         };
                     }
                 }
@@ -667,7 +688,12 @@ mod win {
                     if !owner.0.is_null() {
                         // SAFETY: Plugin double-click check.
                         let handled = unsafe {
-                            SendMessageW(owner, WM_FLOATING_PLUGIN_CLICK, WPARAM(MF_MAIN_WND as usize), LPARAM(hwnd.0 as isize))
+                            SendMessageW(
+                                owner,
+                                WM_FLOATING_PLUGIN_CLICK,
+                                WPARAM(MF_MAIN_WND as usize),
+                                LPARAM(hwnd.0 as isize),
+                            )
                         };
                         if handled.0 != 0 {
                             return LRESULT(0);
@@ -676,7 +702,8 @@ mod win {
                 }
                 if !owner.0.is_null() {
                     // SAFETY: Forwarding double-click to app controller.
-                    let _ = unsafe { SendMessageW(owner, WM_FLOATING_DBLCLK, WPARAM(0), LPARAM(0)) };
+                    let _ =
+                        unsafe { SendMessageW(owner, WM_FLOATING_DBLCLK, WPARAM(0), LPARAM(0)) };
                 }
                 LRESULT(0)
             }
@@ -694,7 +721,12 @@ mod win {
                     if !owner.0.is_null() {
                         // SAFETY: Plugin right-click intercept check.
                         let handled = unsafe {
-                            SendMessageW(owner, WM_FLOATING_PLUGIN_CLICK, WPARAM(MF_MAIN_WND as usize), LPARAM(hwnd.0 as isize))
+                            SendMessageW(
+                                owner,
+                                WM_FLOATING_PLUGIN_CLICK,
+                                WPARAM(MF_MAIN_WND as usize),
+                                LPARAM(hwnd.0 as isize),
+                            )
                         };
                         if handled.0 != 0 {
                             return LRESULT(0);
@@ -709,7 +741,8 @@ mod win {
                 }
                 if !owner.0.is_null() {
                     // SAFETY: Forwarding right-click to app controller to show `IDR_MENU1`.
-                    let _ = unsafe { SendMessageW(owner, WM_FLOATING_RCLICK, WPARAM(0), LPARAM(0)) };
+                    let _ =
+                        unsafe { SendMessageW(owner, WM_FLOATING_RCLICK, WPARAM(0), LPARAM(0)) };
                 }
                 LRESULT(0)
             }
@@ -723,7 +756,11 @@ mod win {
                     // SAFETY: Converting screen coords to client coords.
                     let _ = unsafe { windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt) };
                     if let Some(pid) = hit_test_plugin(pt.x, pt.y) {
-                        let ev = if delta > 0 { MT_WHEEL_UP } else { MT_WHEEL_DOWN };
+                        let ev = if delta > 0 {
+                            MT_WHEEL_UP
+                        } else {
+                            MT_WHEEL_DOWN
+                        };
                         let _ = BRIDGE.try_with(|b| {
                             if let Ok(mut g) = b.try_borrow_mut() {
                                 g.last_mouse_event = Some((pid, ev, pt.x, pt.y));
@@ -732,7 +769,12 @@ mod win {
                         if !owner.0.is_null() {
                             // SAFETY: Forwarding wheel event to plugin.
                             let _ = unsafe {
-                                SendMessageW(owner, WM_FLOATING_PLUGIN_CLICK, WPARAM(MF_MAIN_WND as usize), LPARAM(hwnd.0 as isize))
+                                SendMessageW(
+                                    owner,
+                                    WM_FLOATING_PLUGIN_CLICK,
+                                    WPARAM(MF_MAIN_WND as usize),
+                                    LPARAM(hwnd.0 as isize),
+                                )
                             };
                         }
                     }

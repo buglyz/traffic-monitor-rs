@@ -223,7 +223,12 @@ pub fn secondary_taskbar_handles() -> Vec<HWND> {
 
     let mut result = Vec::new();
     // SAFETY: `result` lives for the entire synchronous `EnumWindows` call.
-    let _ = unsafe { EnumWindows(Some(enum_proc), LPARAM((&mut result as *mut Vec<HWND>) as isize)) };
+    let _ = unsafe {
+        EnumWindows(
+            Some(enum_proc),
+            LPARAM((&mut result as *mut Vec<HWND>) as isize),
+        )
+    };
     result
 }
 

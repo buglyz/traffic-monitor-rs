@@ -12,13 +12,16 @@ mod app {
     use std::time::Instant;
 
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::UI::Controls::{ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx};
+    use windows::Win32::UI::Controls::{
+        ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, ICC_TAB_CLASSES, INITCOMMONCONTROLSEX,
+        InitCommonControlsEx,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, KillTimer,
         MB_ICONINFORMATION, MB_OK, MSG, MessageBoxW, PostQuitMessage, RegisterClassW,
         RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
-        WM_COMMAND, WM_DESTROY, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_RBUTTONUP,
-        WM_SETTINGCHANGE, WM_TIMER, WNDCLASSW,
+        WM_COMMAND, WM_DESTROY, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WM_SETTINGCHANGE,
+        WM_TIMER, WNDCLASSW,
     };
     use windows::core::PCWSTR;
 
@@ -134,7 +137,8 @@ mod app {
 
         let taskbar_created_w = to_wide("TaskbarCreated");
         // SAFETY: Registering Explorer taskbar recreation broadcast message.
-        let taskbar_created_msg = unsafe { RegisterWindowMessageW(PCWSTR(taskbar_created_w.as_ptr())) };
+        let taskbar_created_msg =
+            unsafe { RegisterWindowMessageW(PCWSTR(taskbar_created_w.as_ptr())) };
 
         let light = is_system_light_theme();
         if cfg.taskbar.auto_adapt_light_theme {
@@ -441,9 +445,15 @@ mod app {
 
         fn execute_double_click(&mut self, action: DoubleClickAction, exe: &str) {
             match action {
-                DoubleClickAction::ConnectionInfo => self.handle_command(u32::from(ID_NETWORK_INFO)),
-                DoubleClickAction::HistoryTraffic => self.handle_command(u32::from(ID_TRAFFIC_HISTORY)),
-                DoubleClickAction::ShowMoreInfo => self.handle_command(u32::from(ID_SHOW_CPU_MEMORY)),
+                DoubleClickAction::ConnectionInfo => {
+                    self.handle_command(u32::from(ID_NETWORK_INFO))
+                }
+                DoubleClickAction::HistoryTraffic => {
+                    self.handle_command(u32::from(ID_TRAFFIC_HISTORY))
+                }
+                DoubleClickAction::ShowMoreInfo => {
+                    self.handle_command(u32::from(ID_SHOW_CPU_MEMORY))
+                }
                 DoubleClickAction::Options => self.handle_command(u32::from(ID_OPTIONS)),
                 DoubleClickAction::TaskManager => open_task_manager(),
                 DoubleClickAction::SpecificApp => open_url_or_file(exe),
@@ -674,7 +684,10 @@ mod app {
             .try_with(|cell| {
                 cell.try_borrow()
                     .ok()
-                    .and_then(|g| g.as_ref().map(|a| a.taskbar_created_msg != 0 && a.taskbar_created_msg == msg))
+                    .and_then(|g| {
+                        g.as_ref()
+                            .map(|a| a.taskbar_created_msg != 0 && a.taskbar_created_msg == msg)
+                    })
                     .unwrap_or(false)
             })
             .unwrap_or(false);

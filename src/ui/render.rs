@@ -313,7 +313,14 @@ mod gdi {
         }
 
         /// Direct port of `IDrawCommon::DrawLine(CPoint start_point, int height, COLORREF)` going upward.
-        pub fn draw_vertical_bar(&mut self, x: i32, bottom: i32, height: i32, colorref: u32, alpha: u8) {
+        pub fn draw_vertical_bar(
+            &mut self,
+            x: i32,
+            bottom: i32,
+            height: i32,
+            colorref: u32,
+            alpha: u8,
+        ) {
             if height <= 0 || x < 0 || x >= self.width || alpha == 0 {
                 return;
             }
@@ -437,7 +444,8 @@ mod gdi {
             for py in y0..y1 {
                 for px in x0..x1 {
                     let idx = ((py * stride + px) * 4) as usize;
-                    if buf[idx + 3] <= 1 && (buf[idx] != 0 || buf[idx + 1] != 0 || buf[idx + 2] != 0)
+                    if buf[idx + 3] <= 1
+                        && (buf[idx] != 0 || buf[idx + 1] != 0 || buf[idx + 2] != 0)
                     {
                         buf[idx + 3] = 255;
                     }
@@ -632,7 +640,14 @@ mod gdi {
         }
     }
 
-    pub fn draw_dc_text(dc: HDC, font: HFONT, text: &str, mut rect: RECT, colorref: u32, flags: DRAW_TEXT_FORMAT) {
+    pub fn draw_dc_text(
+        dc: HDC,
+        font: HFONT,
+        text: &str,
+        mut rect: RECT,
+        colorref: u32,
+        flags: DRAW_TEXT_FORMAT,
+    ) {
         let mut wide: Vec<u16> = text.encode_utf16().collect();
         if wide.is_empty() {
             return;

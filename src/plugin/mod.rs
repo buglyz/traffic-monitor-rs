@@ -669,7 +669,11 @@ impl PluginManager {
     pub fn commands_for_item_id(
         &self,
         item_id: &str,
-    ) -> Vec<(String, bool, Option<windows::Win32::UI::WindowsAndMessaging::HICON>)> {
+    ) -> Vec<(
+        String,
+        bool,
+        Option<windows::Win32::UI::WindowsAndMessaging::HICON>,
+    )> {
         use windows::Win32::UI::WindowsAndMessaging::HICON;
         let Some(idx) = self.plugin_index_by_item_id(item_id) else {
             return Vec::new();
@@ -703,12 +707,7 @@ impl PluginManager {
         out
     }
 
-    pub fn invoke_command_by_item_id(
-        &self,
-        item_id: &str,
-        command_index: i32,
-        hwnd: *mut c_void,
-    ) {
+    pub fn invoke_command_by_item_id(&self, item_id: &str, command_index: i32, hwnd: *mut c_void) {
         if let Some(idx) = self.plugin_index_by_item_id(item_id) {
             self.invoke_command(idx, command_index, hwnd);
         }

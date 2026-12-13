@@ -17,7 +17,7 @@ mod win {
     use windows::core::PCWSTR;
 
     use crate::config::{AdapterSelection, AppConfig, DoubleClickAction};
-    use crate::i18n::{load_menu_text, load_menu_resource, load_text};
+    use crate::i18n::{load_menu_resource, load_menu_text, load_text};
     use crate::monitor::AdapterSnapshot;
     use crate::plugin::PluginManager;
     use crate::resource::{
@@ -196,7 +196,15 @@ mod win {
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
             let _ = SetForegroundWindow(owner);
-            let _ = TrackPopupMenu(popup, TPM_LEFTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, owner, None);
+            let _ = TrackPopupMenu(
+                popup,
+                TPM_LEFTALIGN | TPM_RIGHTBUTTON,
+                pt.x,
+                pt.y,
+                0,
+                owner,
+                None,
+            );
             let _ = DestroyMenu(root);
         }
     }
@@ -230,7 +238,15 @@ mod win {
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
             let _ = SetForegroundWindow(owner);
-            let _ = TrackPopupMenu(popup, TPM_LEFTALIGN | TPM_RIGHTBUTTON, pt.x, pt.y, 0, owner, None);
+            let _ = TrackPopupMenu(
+                popup,
+                TPM_LEFTALIGN | TPM_RIGHTBUTTON,
+                pt.x,
+                pt.y,
+                0,
+                owner,
+                None,
+            );
             let _ = DestroyMenu(root);
         }
     }
@@ -317,7 +333,12 @@ mod win {
             set_menu_item_icon(popup, u32::from(ID_MOUSE_PENETRATE), false, IDI_MOUSE);
             set_menu_item_icon(popup, u32::from(ID_LOCK_WINDOW_POS), false, IDI_LOCK);
             set_menu_item_icon(popup, u32::from(ID_SHOW_CPU_MEMORY), false, IDI_MORE);
-            set_menu_item_icon(popup, u32::from(ID_SHOW_TASK_BAR_WND), false, IDI_TASKBAR_WINDOW);
+            set_menu_item_icon(
+                popup,
+                u32::from(ID_SHOW_TASK_BAR_WND),
+                false,
+                IDI_TASKBAR_WINDOW,
+            );
             set_menu_item_icon(popup, u32::from(ID_SHOW_MAIN_WND), false, IDI_MAIN_WINDOW);
         }
         set_menu_item_icon(popup, u32::from(ID_CHANGE_SKIN), false, IDI_SKIN);
@@ -340,7 +361,12 @@ mod win {
             set_menu_item_icon(popup, u32::from(ID_SHOW_MAIN_WND), false, IDI_MAIN_WINDOW);
         }
         set_menu_item_icon(popup, u32::from(ID_SHOW_TASK_BAR_WND), false, IDI_CLOSE);
-        set_menu_item_icon(popup, u32::from(ID_OPEN_TASK_MANAGER), false, IDI_TASK_MANAGER);
+        set_menu_item_icon(
+            popup,
+            u32::from(ID_OPEN_TASK_MANAGER),
+            false,
+            IDI_TASK_MANAGER,
+        );
         set_menu_item_icon(popup, u32::from(ID_PLUGIN_MANAGE), false, IDI_PLUGINS);
         set_menu_item_icon(popup, u32::from(ID_OPTIONS2), false, IDI_SETTINGS);
         set_menu_item_icon(popup, u32::from(ID_HELP), false, IDI_HELP);
@@ -409,11 +435,7 @@ mod win {
     }
 
     /// Direct port of upstream dynamic plugin submenu appended at bottom of context menu.
-    unsafe fn append_clicked_plugin_submenu(
-        popup: HMENU,
-        plugins: &PluginManager,
-        item_id: &str,
-    ) {
+    unsafe fn append_clicked_plugin_submenu(popup: HMENU, plugins: &PluginManager, item_id: &str) {
         let Some(info) = plugins.plugin_summary_by_item_id(item_id) else {
             return;
         };
@@ -424,8 +446,18 @@ mod win {
         unsafe {
             let opt_txt = to_wide(&format!("{}...", load_text("IDS_PLUGIN_OPTIONS")));
             let info_txt = to_wide(&format!("{}...", load_text("IDS_PLUGIN_INFO")));
-            let _ = AppendMenuW(sub, MF_STRING, CMD_PLUGIN_CTX_OPTIONS as usize, PCWSTR(opt_txt.as_ptr()));
-            let _ = AppendMenuW(sub, MF_STRING, CMD_PLUGIN_CTX_DETAIL as usize, PCWSTR(info_txt.as_ptr()));
+            let _ = AppendMenuW(
+                sub,
+                MF_STRING,
+                CMD_PLUGIN_CTX_OPTIONS as usize,
+                PCWSTR(opt_txt.as_ptr()),
+            );
+            let _ = AppendMenuW(
+                sub,
+                MF_STRING,
+                CMD_PLUGIN_CTX_DETAIL as usize,
+                PCWSTR(info_txt.as_ptr()),
+            );
             set_menu_item_icon(sub, CMD_PLUGIN_CTX_OPTIONS, false, IDI_SETTINGS);
             set_menu_item_icon(sub, CMD_PLUGIN_CTX_DETAIL, false, IDI_INFO);
 
@@ -445,7 +477,12 @@ mod win {
 
             let _ = AppendMenuW(popup, MF_SEPARATOR, 0, PCWSTR::null());
             let title_w = to_wide(&info.name);
-            let _ = AppendMenuW(popup, MF_POPUP | MF_STRING, sub.0 as usize, PCWSTR(title_w.as_ptr()));
+            let _ = AppendMenuW(
+                popup,
+                MF_POPUP | MF_STRING,
+                sub.0 as usize,
+                PCWSTR(title_w.as_ptr()),
+            );
             if let Some(hicon) = info.icon {
                 let pos = windows::Win32::UI::WindowsAndMessaging::GetMenuItemCount(popup) - 1;
                 if pos >= 0 {
@@ -457,13 +494,18 @@ mod win {
 
     fn write_fixed_wide<const N: usize>(dst: &mut [u16; N], text: &str) {
         dst.fill(0);
-        for (slot, ch) in dst.iter_mut().take(N.saturating_sub(1)).zip(text.encode_utf16()) {
+        for (slot, ch) in dst
+            .iter_mut()
+            .take(N.saturating_sub(1))
+            .zip(text.encode_utf16())
+        {
             *slot = ch;
         }
     }
 
     #[allow(dead_code)]
-    pub const _KEEP_IMPORTS: (u16, u16, u16) = (ID_CHECK_UPDATE, ID_PLUGIN_DETAIL, ID_PLUGIN_OPTIONS);
+    pub const _KEEP_IMPORTS: (u16, u16, u16) =
+        (ID_CHECK_UPDATE, ID_PLUGIN_DETAIL, ID_PLUGIN_OPTIONS);
 }
 
 #[cfg(windows)]

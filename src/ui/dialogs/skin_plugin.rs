@@ -22,11 +22,11 @@ mod win {
     use crate::i18n::load_text;
     use crate::plugin::PluginManager;
     use crate::resource::{
-        IDCANCEL, IDC_LIST1, IDC_NOTIFY_STATIC, IDC_OPEN_PLUGIN_DIR_STATIC,
-        IDC_OPEN_SKIN_DIR_STATIC, IDC_OPTINS_BUTTON, IDC_PLUGIN_DEV_GUID_STATIC,
-        IDC_PLUGIN_DOWNLOAD_STATIC, IDC_PLUGIN_INFO_BUTTON, IDC_PREVIEW_GROUP_STATIC,
-        IDC_SKIN_AUTO_ADAPT_BUTTON, IDC_SKIN_AUTO_ADAPT_CHECK, IDC_SKIN_COURSE_STATIC,
-        IDC_SKIN_DOWNLOAD_STATIC, IDC_SKIN_INFO, IDD_PLUGIN_MANAGER_DIALOG, IDD_SKIN_DIALOG, IDOK,
+        IDC_LIST1, IDC_NOTIFY_STATIC, IDC_OPEN_PLUGIN_DIR_STATIC, IDC_OPEN_SKIN_DIR_STATIC,
+        IDC_OPTINS_BUTTON, IDC_PLUGIN_DEV_GUID_STATIC, IDC_PLUGIN_DOWNLOAD_STATIC,
+        IDC_PLUGIN_INFO_BUTTON, IDC_PREVIEW_GROUP_STATIC, IDC_SKIN_AUTO_ADAPT_BUTTON,
+        IDC_SKIN_AUTO_ADAPT_CHECK, IDC_SKIN_COURSE_STATIC, IDC_SKIN_DOWNLOAD_STATIC, IDC_SKIN_INFO,
+        IDCANCEL, IDD_PLUGIN_MANAGER_DIALOG, IDD_SKIN_DIALOG, IDOK,
     };
     use crate::skin::{SkinAlignment, SkinFile, list_available_skins, load_skin_by_name};
     use crate::ui::dialogs::helpers::{
@@ -94,7 +94,8 @@ mod win {
             cfg.floating.skin_auto_adapt = st.auto_adapt;
             cfg.floating.skin_name_dark_mode = st.dark_skin;
             cfg.floating.skin_name_light_mode = st.light_skin;
-            st.preview_skin.apply_defaults_to_floating(&mut cfg.floating);
+            st.preview_skin
+                .apply_defaults_to_floating(&mut cfg.floating);
             Some(st.preview_skin)
         } else {
             None
@@ -262,8 +263,14 @@ mod win {
             if GetWindowRect(group, &mut grc).is_err() {
                 return;
             }
-            let mut tl = POINT { x: grc.left, y: grc.top };
-            let mut br = POINT { x: grc.right, y: grc.bottom };
+            let mut tl = POINT {
+                x: grc.left,
+                y: grc.top,
+            };
+            let mut br = POINT {
+                x: grc.right,
+                y: grc.bottom,
+            };
             let _ = ScreenToClient(hwnd, &mut tl);
             let _ = ScreenToClient(hwnd, &mut br);
             grc = RECT {
@@ -304,7 +311,12 @@ mod win {
             } else {
                 fill_dc_rect(
                     dc,
-                    RECT { left: s_x, top: s_y, right: s_x + s_w, bottom: s_y + s_h },
+                    RECT {
+                        left: s_x,
+                        top: s_y,
+                        right: s_x + s_w,
+                        bottom: s_y + s_h,
+                    },
                     colorref(225, 225, 225),
                 );
             }
@@ -313,14 +325,22 @@ mod win {
             } else {
                 fill_dc_rect(
                     dc,
-                    RECT { left: l_x, top: l_y, right: l_x + l_w, bottom: l_y + l_h },
+                    RECT {
+                        left: l_x,
+                        top: l_y,
+                        right: l_x + l_w,
+                        bottom: l_y + l_h,
+                    },
                     colorref(225, 225, 225),
                 );
             }
 
             let text_h = st.scaled_text_height(dpi);
             let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
-            for (lay, px, py) in [(&st.layout.layout_s, s_x, s_y), (&st.layout.layout_l, l_x, l_y)] {
+            for (lay, px, py) in [
+                (&st.layout.layout_s, s_x, s_y),
+                (&st.layout.layout_l, l_x, l_y),
+            ] {
                 for (&di, item) in &lay.items {
                     if !item.show {
                         continue;

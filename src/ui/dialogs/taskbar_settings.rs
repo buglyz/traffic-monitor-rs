@@ -29,8 +29,8 @@ mod win {
         IDC_SHOW_TOOL_TIP_CHK, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, IDC_SPEED_SHORT_MODE_CHECK,
         IDC_TASKBAR_WND_ON_LEFT_CHECK, IDC_TEXT_COLOR_STATIC1, IDC_TEXT_COLOR_STATIC2,
         IDC_TEXT_COLOR_STATIC3, IDC_UNIT_BIT_RADIO, IDC_UNIT_BYTE_RADIO, IDC_UNIT_COMBO,
-        IDC_USAGE_GRAPH_FOLLOW_SYSTEM_CHECK, IDC_VALUE_RIGHT_ALIGN_CHECK,
-        IDC_VERTICAL_MARGIN_EDIT, IDC_WIN11_SETTINGS_BUTTON,
+        IDC_USAGE_GRAPH_FOLLOW_SYSTEM_CHECK, IDC_VALUE_RIGHT_ALIGN_CHECK, IDC_VERTICAL_MARGIN_EDIT,
+        IDC_WIN11_SETTINGS_BUTTON,
     };
     use crate::ui::dialogs::helpers::{
         combo_get_sel, combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text,
@@ -70,10 +70,22 @@ mod win {
 
         set_dlg_text(hwnd, IDC_FONT_NAME_EDIT1, &p.font.name);
         set_dlg_text(hwnd, IDC_FONT_SIZE_EDIT1, &p.font.size.to_string());
-        set_check(hwnd, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, p.specify_each_item_color);
+        set_check(
+            hwnd,
+            IDC_SPECIFY_EACH_ITEM_COLOR_CHECK,
+            p.specify_each_item_color,
+        );
         set_check(hwnd, IDC_BACKGROUND_TRANSPARENT_CHECK, tb.transparent_bg);
-        set_check(hwnd, IDC_AUTO_SET_BACK_COLOR_CHECK, tb.auto_set_background_color);
-        set_check(hwnd, IDC_AUTO_ADAPT_LIGHT_THEME_CHECK, tb.auto_adapt_light_theme);
+        set_check(
+            hwnd,
+            IDC_AUTO_SET_BACK_COLOR_CHECK,
+            tb.auto_set_background_color,
+        );
+        set_check(
+            hwnd,
+            IDC_AUTO_ADAPT_LIGHT_THEME_CHECK,
+            tb.auto_adapt_light_theme,
+        );
 
         set_check(hwnd, IDC_SPEED_SHORT_MODE_CHECK, p.speed_short_mode);
         set_check(hwnd, IDC_VALUE_RIGHT_ALIGN_CHECK, tb.value_right_align);
@@ -106,7 +118,11 @@ mod win {
             mem_idx,
         );
         set_dlg_text(hwnd, IDC_ITEM_SPACE_EDIT, &tb.item_space.to_string());
-        set_dlg_text(hwnd, IDC_VERTICAL_MARGIN_EDIT, &tb.vertical_margin.to_string());
+        set_dlg_text(
+            hwnd,
+            IDC_VERTICAL_MARGIN_EDIT,
+            &tb.vertical_margin.to_string(),
+        );
 
         set_check(hwnd, IDC_UNIT_BYTE_RADIO, p.unit_byte);
         set_check(hwnd, IDC_UNIT_BIT_RADIO, !p.unit_byte);
@@ -173,7 +189,11 @@ mod win {
 
         set_check(hwnd, IDC_SHOW_STATUS_BAR_CHECK, tb.show_status_bar);
         set_check(hwnd, IDC_SHOW_DASHED_BOX, tb.show_graph_dashed_box);
-        set_check(hwnd, IDC_SHOW_NET_SPEED_FIGURE_CHECK, tb.show_netspeed_figure);
+        set_check(
+            hwnd,
+            IDC_SHOW_NET_SPEED_FIGURE_CHECK,
+            tb.show_netspeed_figure,
+        );
         set_dlg_text(
             hwnd,
             IDC_NET_SPEED_FIGURE_MAX_VALUE_EDIT,
@@ -316,9 +336,14 @@ mod win {
                     IDC_SET_FONT_BUTTON1 => {
                         let dpi = get_window_dpi(hwnd) as u32;
                         with_draft_mut(|d| {
-                            if let Some(f) = pick_font_dialog(hwnd, &d.cfg.taskbar.public.font, dpi) {
+                            if let Some(f) = pick_font_dialog(hwnd, &d.cfg.taskbar.public.font, dpi)
+                            {
                                 d.cfg.taskbar.public.font = f;
-                                set_dlg_text(hwnd, IDC_FONT_NAME_EDIT1, &d.cfg.taskbar.public.font.name);
+                                set_dlg_text(
+                                    hwnd,
+                                    IDC_FONT_NAME_EDIT1,
+                                    &d.cfg.taskbar.public.font.name,
+                                );
                                 set_dlg_text(
                                     hwnd,
                                     IDC_FONT_SIZE_EDIT1,
@@ -352,10 +377,12 @@ mod win {
                     }
                     IDC_TEXT_COLOR_STATIC2 => {
                         with_draft_mut(|d| {
-                            if let Some(picked) = pick_color_dialog(hwnd, d.cfg.taskbar.back_color) {
+                            if let Some(picked) = pick_color_dialog(hwnd, d.cfg.taskbar.back_color)
+                            {
                                 d.cfg.taskbar.back_color = picked;
                                 TAB_UI.with(|u| {
-                                    let _ = replace_color_brush(&mut u.borrow_mut().back_brush, picked);
+                                    let _ =
+                                        replace_color_brush(&mut u.borrow_mut().back_brush, picked);
                                 });
                                 invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC2);
                             }
@@ -369,7 +396,10 @@ mod win {
                             {
                                 d.cfg.taskbar.status_bar_color = picked;
                                 TAB_UI.with(|u| {
-                                    let _ = replace_color_brush(&mut u.borrow_mut().graph_brush, picked);
+                                    let _ = replace_color_brush(
+                                        &mut u.borrow_mut().graph_brush,
+                                        picked,
+                                    );
                                 });
                                 invalidate_dlg_item(hwnd, IDC_TEXT_COLOR_STATIC3);
                             }
@@ -451,7 +481,15 @@ mod win {
                 let w = to_wide(&load_text(key));
                 let _ = AppendMenuW(menu, MF_STRING, i + 1, PCWSTR(w.as_ptr()));
             }
-            let cmd = TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_RETURNCMD, rc.left, rc.bottom, 0, dlg, None);
+            let cmd = TrackPopupMenu(
+                menu,
+                TPM_LEFTALIGN | TPM_RETURNCMD,
+                rc.left,
+                rc.bottom,
+                0,
+                dlg,
+                None,
+            );
             let _ = DestroyMenu(menu);
             if cmd.0 > 0 {
                 Some((cmd.0 - 1) as usize)

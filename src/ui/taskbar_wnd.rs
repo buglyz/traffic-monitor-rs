@@ -12,8 +12,8 @@ mod win {
         HBRUSH, HFONT, ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::UI::Controls::{
-        TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTTOOLINFOW, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
-        TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX,
+        TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
+        TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
@@ -70,14 +70,22 @@ mod win {
 
     pub fn take_last_clicked_plugin() -> Option<String> {
         BRIDGE
-            .try_with(|b| b.try_borrow().ok().and_then(|g| g.last_clicked_plugin.clone()))
+            .try_with(|b| {
+                b.try_borrow()
+                    .ok()
+                    .and_then(|g| g.last_clicked_plugin.clone())
+            })
             .ok()
             .flatten()
     }
 
     pub fn take_last_mouse_event() -> Option<(String, i32, i32, i32)> {
         BRIDGE
-            .try_with(|b| b.try_borrow_mut().ok().and_then(|mut g| g.last_mouse_event.take()))
+            .try_with(|b| {
+                b.try_borrow_mut()
+                    .ok()
+                    .and_then(|mut g| g.last_mouse_event.take())
+            })
             .ok()
             .flatten()
     }
@@ -205,12 +213,20 @@ mod win {
                 let start_cls = to_wide("Start");
                 // SAFETY: Finding child windows inside `Shell_TrayWnd`.
                 unsafe {
-                    self.notify_hwnd =
-                        FindWindowExW(h_tb, HWND::default(), PCWSTR(notify_cls.as_ptr()), PCWSTR::null())
-                            .unwrap_or_default();
-                    self.start_hwnd =
-                        FindWindowExW(h_tb, HWND::default(), PCWSTR(start_cls.as_ptr()), PCWSTR::null())
-                            .unwrap_or_default();
+                    self.notify_hwnd = FindWindowExW(
+                        h_tb,
+                        HWND::default(),
+                        PCWSTR(notify_cls.as_ptr()),
+                        PCWSTR::null(),
+                    )
+                    .unwrap_or_default();
+                    self.start_hwnd = FindWindowExW(
+                        h_tb,
+                        HWND::default(),
+                        PCWSTR(start_cls.as_ptr()),
+                        PCWSTR::null(),
+                    )
+                    .unwrap_or_default();
                 }
                 self.parent_hwnd = h_tb;
                 self.taskbar_on_top_or_bottom = true;
@@ -276,14 +292,7 @@ mod win {
         pub fn set_visible(&self, visible: bool) {
             // SAFETY: Show or hide taskbar window without stealing focus.
             unsafe {
-                let _ = ShowWindow(
-                    self.hwnd,
-                    if visible {
-                        SW_SHOWNOACTIVATE
-                    } else {
-                        SW_HIDE
-                    },
-                );
+                let _ = ShowWindow(self.hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
             }
         }
 
@@ -333,7 +342,11 @@ mod win {
             self.adjust_taskbar_pos(cfg, dpi, rc_tb, w, h);
 
             // 3. Allocate/resize 32-bit layered surface
-            if self.surface.as_ref().is_none_or(|s| s.width() != w || s.height() != h) {
+            if self
+                .surface
+                .as_ref()
+                .is_none_or(|s| s.width() != w || s.height() != h)
+            {
                 self.surface = LayeredSurface::new(w, h);
             }
 
@@ -516,7 +529,14 @@ mod win {
                     let px = if !tb.tbar_wnd_on_left {
                         // SAFETY: Shrinking classic task list to reserve right-side slot.
                         let _ = unsafe {
-                            MoveWindow(self.min_hwnd, self.min_left_space, 0, min_w - w, min_h, true)
+                            MoveWindow(
+                                self.min_hwnd,
+                                self.min_left_space,
+                                0,
+                                min_w - w,
+                                min_h,
+                                true,
+                            )
                         };
                         self.min_left_space + min_w - w + 2
                     } else {
@@ -596,7 +616,8 @@ mod win {
     }
 
     fn find_taskbar_handle(cfg: &AppConfig) -> (HWND, bool) {
-        if cfg.taskbar.show_taskbar_wnd_in_secondary_display && is_taskbar_showing_in_all_displays() {
+        if cfg.taskbar.show_taskbar_wnd_in_secondary_display && is_taskbar_showing_in_all_displays()
+        {
             let secs = secondary_taskbar_handles();
             if !secs.is_empty() {
                 let idx = cfg.taskbar.secondary_display_index.min(secs.len() - 1);
@@ -607,7 +628,8 @@ mod win {
         }
         let tray_cls = to_wide("Shell_TrayWnd");
         // SAFETY: Finding primary Windows taskbar window.
-        let hwnd = unsafe { FindWindowW(PCWSTR(tray_cls.as_ptr()), PCWSTR::null()) }.unwrap_or_default();
+        let hwnd =
+            unsafe { FindWindowW(PCWSTR(tray_cls.as_ptr()), PCWSTR::null()) }.unwrap_or_default();
         (hwnd, false)
     }
 
@@ -667,22 +689,11 @@ mod win {
         if should_draw_graph_for(di, cfg)
             && let Some(pct) = figure_percent_for(di, snap, cfg)
         {
-            draw_usage_visual(
-                surface,
-                rect,
-                pct,
-                &measured.key,
-                cfg,
-                history,
-                graph_color,
-            );
+            draw_usage_visual(surface, rect, pct, &measured.key, cfg, history, graph_color);
         }
 
-        let (rect_label, rect_value) = split_label_value_rects(
-            rect,
-            measured.label_width,
-            measured.is_double_line,
-        );
+        let (rect_label, rect_value) =
+            split_label_value_rects(rect, measured.label_width, measured.is_double_line);
 
         let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
         if measured.label_width > 0 {
@@ -726,15 +737,7 @@ mod win {
             && let Some(val) = entry.resource_usage_graph_value()
         {
             let pct = (val * 100.0).round().clamp(0.0, 100.0) as i32;
-            draw_usage_visual(
-                surface,
-                rect,
-                pct,
-                &measured.key,
-                cfg,
-                history,
-                graph_color,
-            );
+            draw_usage_visual(surface, rect, pct, &measured.key, cfg, history, graph_color);
         }
 
         let colors = cfg.taskbar.primary_colors();
@@ -768,7 +771,10 @@ mod win {
                 split_label_value_rects(rect, measured.label_width, measured.is_double_line);
             let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
             if measured.label_width > 0 {
-                let label = cfg.taskbar.public.plugin_label_for(pid, &entry.label_text());
+                let label = cfg
+                    .taskbar
+                    .public
+                    .plugin_label_for(pid, &entry.label_text());
                 let l_align = if measured.is_double_line {
                     DT_CENTER
                 } else {
@@ -824,7 +830,13 @@ mod win {
                     }
                     let clamped = val.clamp(0, 100);
                     let line_h = clamped * h / 100;
-                    surface.draw_vertical_bar(rect.right - col, rect.bottom, line_h, graph_color, bar_alpha);
+                    surface.draw_vertical_bar(
+                        rect.right - col,
+                        rect.bottom,
+                        line_h,
+                        graph_color,
+                        bar_alpha,
+                    );
                 }
             }
         } else {
@@ -924,18 +936,14 @@ mod win {
                 snap.gpu_percent()
             ));
         }
-        if !tb.display_items.contains(&DisplayItem::CpuTemp)
-            && snap.temperatures.cpu_c.is_some()
-        {
+        if !tb.display_items.contains(&DisplayItem::CpuTemp) && snap.temperatures.cpu_c.is_some() {
             s.push_str(&format!(
                 "\r\n{}: {}",
                 load_text("IDS_CPU_TEMPERATURE"),
                 format_item_value_for(DisplayItem::CpuTemp, snap, cfg, false)
             ));
         }
-        if !tb.display_items.contains(&DisplayItem::GpuTemp)
-            && snap.temperatures.gpu_c.is_some()
-        {
+        if !tb.display_items.contains(&DisplayItem::GpuTemp) && snap.temperatures.gpu_c.is_some() {
             s.push_str(&format!(
                 "\r\n{}: {}",
                 load_text("IDS_GPU_TEMPERATURE"),
@@ -1060,7 +1068,12 @@ mod win {
                     if !owner.0.is_null() {
                         // SAFETY: Forwarding plugin left-click to app controller.
                         let _ = unsafe {
-                            SendMessageW(owner, WM_TASKBAR_PLUGIN_CLICK, WPARAM(MF_TASKBAR_WND as usize), LPARAM(hwnd.0 as isize))
+                            SendMessageW(
+                                owner,
+                                WM_TASKBAR_PLUGIN_CLICK,
+                                WPARAM(MF_TASKBAR_WND as usize),
+                                LPARAM(hwnd.0 as isize),
+                            )
                         };
                     }
                 }
@@ -1078,7 +1091,12 @@ mod win {
                     if !owner.0.is_null() {
                         // SAFETY: Checking whether plugin consumed double-click.
                         let handled = unsafe {
-                            SendMessageW(owner, WM_TASKBAR_PLUGIN_CLICK, WPARAM(MF_TASKBAR_WND as usize), LPARAM(hwnd.0 as isize))
+                            SendMessageW(
+                                owner,
+                                WM_TASKBAR_PLUGIN_CLICK,
+                                WPARAM(MF_TASKBAR_WND as usize),
+                                LPARAM(hwnd.0 as isize),
+                            )
                         };
                         if handled.0 != 0 {
                             return LRESULT(0);
@@ -1104,7 +1122,12 @@ mod win {
                     if !owner.0.is_null() {
                         // SAFETY: Checking whether plugin consumed right-click.
                         let handled = unsafe {
-                            SendMessageW(owner, WM_TASKBAR_PLUGIN_CLICK, WPARAM(MF_TASKBAR_WND as usize), LPARAM(hwnd.0 as isize))
+                            SendMessageW(
+                                owner,
+                                WM_TASKBAR_PLUGIN_CLICK,
+                                WPARAM(MF_TASKBAR_WND as usize),
+                                LPARAM(hwnd.0 as isize),
+                            )
                         };
                         if handled.0 != 0 {
                             return LRESULT(0);
@@ -1133,7 +1156,11 @@ mod win {
                     // SAFETY: Screen to client conversion.
                     let _ = unsafe { ScreenToClient(hwnd, &mut pt) };
                     if let Some(pid) = hit_test_plugin(pt.x, pt.y) {
-                        let ev = if delta > 0 { MT_WHEEL_UP } else { MT_WHEEL_DOWN };
+                        let ev = if delta > 0 {
+                            MT_WHEEL_UP
+                        } else {
+                            MT_WHEEL_DOWN
+                        };
                         let _ = BRIDGE.try_with(|b| {
                             if let Ok(mut g) = b.try_borrow_mut() {
                                 g.last_mouse_event = Some((pid, ev, pt.x, pt.y));
@@ -1142,7 +1169,12 @@ mod win {
                         if !owner.0.is_null() {
                             // SAFETY: Forwarding wheel event to plugin.
                             let _ = unsafe {
-                                SendMessageW(owner, WM_TASKBAR_PLUGIN_CLICK, WPARAM(MF_TASKBAR_WND as usize), LPARAM(hwnd.0 as isize))
+                                SendMessageW(
+                                    owner,
+                                    WM_TASKBAR_PLUGIN_CLICK,
+                                    WPARAM(MF_TASKBAR_WND as usize),
+                                    LPARAM(hwnd.0 as isize),
+                                )
                             };
                         }
                     }

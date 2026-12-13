@@ -9,8 +9,8 @@ use std::path::Path;
 
 use crate::config::AppConfig;
 
-pub use self::network::AdapterInfo as AdapterSnapshot;
 use self::history::{TrafficHistory, TrafficSummary};
+pub use self::network::AdapterInfo as AdapterSnapshot;
 use self::network::{AdapterInfo, NetworkMonitor};
 use self::pdh::{HardwareMetrics, PdhMonitor};
 use self::system::{SystemUsage, SystemUsageMonitor};

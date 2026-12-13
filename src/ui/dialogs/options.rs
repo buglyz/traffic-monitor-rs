@@ -25,7 +25,7 @@ mod win {
     };
     use crate::i18n::{available_languages, load_text, translate_dialog};
     use crate::resource::{
-        IDCANCEL, IDC_ALOW_OUT_OF_BORDER_CHECK, IDC_ALWAYS_ON_TOP_CHECK, IDC_APPLY_BUTTON,
+        IDC_ALOW_OUT_OF_BORDER_CHECK, IDC_ALWAYS_ON_TOP_CHECK, IDC_APPLY_BUTTON,
         IDC_AUTO_RUN_CHECK, IDC_AUTO_RUN_METHOD_REGESTRY_RADIO,
         IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO, IDC_CHECK_UPDATE_CHECK, IDC_CPU_CHECK,
         IDC_CPU_TEMP_TIP_CHECK, IDC_CPU_TEMP_TIP_EDIT, IDC_DISPLAY_TEXT_SETTING_BUTTON,
@@ -43,7 +43,7 @@ mod win {
         IDC_SPEED_SHORT_MODE_CHECK2, IDC_SWITCH_UP_DOWN_CHECK, IDC_TAB1, IDC_TEXT_COLOR_STATIC,
         IDC_TODAY_TRAFFIC_TIP_CHECK, IDC_TODAY_TRAFFIC_TIP_COMBO, IDC_TODAY_TRAFFIC_TIP_EDIT,
         IDC_UNIT_BIT_RADIO, IDC_UNIT_BYTE_RADIO, IDC_UNIT_COMBO, IDC_USE_CPU_TIME_RADIO,
-        IDC_USE_PDH_RADIO, IDD_GENERAL_SETTINGS_DIALOG, IDD_MAIN_WND_SETTINGS_DIALOG,
+        IDC_USE_PDH_RADIO, IDCANCEL, IDD_GENERAL_SETTINGS_DIALOG, IDD_MAIN_WND_SETTINGS_DIALOG,
         IDD_OPTIONS_DIALOG, IDD_TASKBAR_SETTINGS_DIALOG, IDOK,
     };
     use crate::skin::SkinFile;
@@ -216,7 +216,10 @@ mod win {
                             WPARAM(0),
                             LPARAM((&mut cr as *mut RECT) as isize),
                         );
-                        let mut pt = windows::Win32::Foundation::POINT { x: cr.left, y: cr.top };
+                        let mut pt = windows::Win32::Foundation::POINT {
+                            x: cr.left,
+                            y: cr.top,
+                        };
                         let _ = windows::Win32::Graphics::Gdi::ClientToScreen(tab, &mut pt);
                         let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
                         let rel = RECT {
@@ -255,9 +258,10 @@ mod win {
             WM_NOTIFY => {
                 let nm = unsafe { &*(lparam.0 as *const NMHDR) };
                 if nm.idFrom == usize::from(IDC_TAB1) && nm.code == TCN_SELCHANGE {
-                    let sel = unsafe { SendMessageW(nm.hwndFrom, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }
-                        .0
-                        .max(0) as usize;
+                    let sel =
+                        unsafe { SendMessageW(nm.hwndFrom, TCM_GETCURSEL, WPARAM(0), LPARAM(0)) }
+                            .0
+                            .max(0) as usize;
                     switch_visible_page(sel);
                     return 1;
                 }
@@ -320,7 +324,11 @@ mod win {
         let p = &fl.public;
         set_dlg_text(hwnd, IDC_FONT_NAME_EDIT, &p.font.name);
         set_dlg_text(hwnd, IDC_FONT_SIZE_EDIT, &p.font.size.to_string());
-        set_check(hwnd, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, p.specify_each_item_color);
+        set_check(
+            hwnd,
+            IDC_SPECIFY_EACH_ITEM_COLOR_CHECK,
+            p.specify_each_item_color,
+        );
         set_check(hwnd, IDC_SWITCH_UP_DOWN_CHECK, fl.swap_up_down);
         set_check(hwnd, IDC_SPEED_SHORT_MODE_CHECK2, p.speed_short_mode);
         set_check(
@@ -463,10 +471,15 @@ mod win {
                     IDC_SET_FONT_BUTTON => {
                         let dpi = get_window_dpi(hwnd) as u32;
                         with_draft_mut(|d| {
-                            if let Some(f) = pick_font_dialog(hwnd, &d.cfg.floating.public.font, dpi)
+                            if let Some(f) =
+                                pick_font_dialog(hwnd, &d.cfg.floating.public.font, dpi)
                             {
                                 d.cfg.floating.public.font = f;
-                                set_dlg_text(hwnd, IDC_FONT_NAME_EDIT, &d.cfg.floating.public.font.name);
+                                set_dlg_text(
+                                    hwnd,
+                                    IDC_FONT_NAME_EDIT,
+                                    &d.cfg.floating.public.font.name,
+                                );
                                 set_dlg_text(
                                     hwnd,
                                     IDC_FONT_SIZE_EDIT,
@@ -539,7 +552,11 @@ mod win {
         set_check(hwnd, IDC_GITHUB_RADIO, g.update_source == 0);
         set_check(hwnd, IDC_GITEE_RADIO, g.update_source != 0);
         set_check(hwnd, IDC_AUTO_RUN_CHECK, g.auto_start);
-        set_check(hwnd, IDC_AUTO_RUN_METHOD_REGESTRY_RADIO, !g.auto_run_by_task_scheduler);
+        set_check(
+            hwnd,
+            IDC_AUTO_RUN_METHOD_REGESTRY_RADIO,
+            !g.auto_run_by_task_scheduler,
+        );
         set_check(
             hwnd,
             IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO,
@@ -564,7 +581,11 @@ mod win {
 
         let n = &g.notifications;
         set_check(hwnd, IDC_TODAY_TRAFFIC_TIP_CHECK, n.traffic_tip_enable);
-        set_dlg_text(hwnd, IDC_TODAY_TRAFFIC_TIP_EDIT, &n.traffic_tip_value.to_string());
+        set_dlg_text(
+            hwnd,
+            IDC_TODAY_TRAFFIC_TIP_EDIT,
+            &n.traffic_tip_value.to_string(),
+        );
         combo_reset_and_fill(
             hwnd,
             IDC_TODAY_TRAFFIC_TIP_COMBO,
@@ -572,11 +593,23 @@ mod win {
             usize::from(n.traffic_tip_unit.min(1)),
         );
         set_check(hwnd, IDC_MEMORY_USAGE_TIP_CHECK, n.memory_tip_enable);
-        set_dlg_text(hwnd, IDC_MEMORY_USAGE_TIP_EDIT, &n.memory_tip_percent.to_string());
+        set_dlg_text(
+            hwnd,
+            IDC_MEMORY_USAGE_TIP_EDIT,
+            &n.memory_tip_percent.to_string(),
+        );
         set_check(hwnd, IDC_CPU_TEMP_TIP_CHECK, n.cpu_temp_tip_enable);
-        set_dlg_text(hwnd, IDC_CPU_TEMP_TIP_EDIT, &n.cpu_temp_tip_celsius.to_string());
+        set_dlg_text(
+            hwnd,
+            IDC_CPU_TEMP_TIP_EDIT,
+            &n.cpu_temp_tip_celsius.to_string(),
+        );
         set_check(hwnd, IDC_GPU_TEMP_TIP_CHECK, n.gpu_temp_tip_enable);
-        set_dlg_text(hwnd, IDC_GPU_TEMP_TIP_EDIT, &n.gpu_temp_tip_celsius.to_string());
+        set_dlg_text(
+            hwnd,
+            IDC_GPU_TEMP_TIP_EDIT,
+            &n.gpu_temp_tip_celsius.to_string(),
+        );
         set_check(hwnd, IDC_HDD_TEMP_TIP_CHECK, n.hdd_temp_tip_enable);
         set_dlg_text(hwnd, IDC_HDD_TIP_EDIT, &n.hdd_temp_tip_celsius.to_string());
         set_check(hwnd, IDC_MBD_TEMP_TIP_CHECK, n.mainboard_temp_tip_enable);
@@ -594,7 +627,11 @@ mod win {
         set_check(hwnd, IDC_SHOW_ALL_CONNECTION_CHECK, g.show_all_interface);
         set_check(hwnd, IDC_USE_CPU_TIME_RADIO, !g.cpu_usage_by_pdh);
         set_check(hwnd, IDC_USE_PDH_RADIO, g.cpu_usage_by_pdh);
-        set_dlg_text(hwnd, IDC_MONITOR_SPAN_EDIT, &g.refresh_interval_ms.to_string());
+        set_dlg_text(
+            hwnd,
+            IDC_MONITOR_SPAN_EDIT,
+            &g.refresh_interval_ms.to_string(),
+        );
     }
 
     fn save_general_tab(hwnd: HWND, cfg: &mut AppConfig) {

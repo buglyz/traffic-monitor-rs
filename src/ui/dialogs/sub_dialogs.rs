@@ -18,11 +18,11 @@ mod win {
         DrawFrameControl, FillRect, InvalidateRect, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::UI::Controls::{
-        DRAWITEMSTRUCT, LVM_GETNEXTITEM, LVNI_SELECTED, NMHDR, NM_DBLCLK,
+        DRAWITEMSTRUCT, LVM_GETNEXTITEM, LVNI_SELECTED, NM_DBLCLK, NMHDR,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CBN_SELCHANGE, DialogBoxParamW, EndDialog, GetDlgItem, LB_ADDSTRING, LB_GETCURSEL,
-        LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK, SendDlgItemMessageW, SendMessageW, STM_SETIMAGE,
+        LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK, STM_SETIMAGE, SendDlgItemMessageW, SendMessageW,
         WM_COMMAND, WM_DRAWITEM, WM_INITDIALOG, WM_NOTIFY,
     };
     use windows::core::PCWSTR;
@@ -30,13 +30,13 @@ mod win {
     use crate::config::{AppConfig, DisplayItem, TaskbarItemColor};
     use crate::i18n::load_text;
     use crate::resource::{
-        IDB_NOTIFY_ICON_PREVIEW, IDB_NOTIFY_ICON_PREVIEW_LIGHT, IDCANCEL, IDC_AUTO_ADAPT_CHECK,
+        IDB_NOTIFY_ICON_PREVIEW, IDB_NOTIFY_ICON_PREVIEW_LIGHT, IDC_AUTO_ADAPT_CHECK,
         IDC_AUTO_SAVE_TO_PRESET_CHECK, IDC_AVOID_OVERLAP_RIGHT_WIDGETS_CHECK, IDC_COMBO1,
         IDC_DARK_MODE_DEFAULT_STYLE_COMBO, IDC_DARK_MODE_SKIN_COMBO, IDC_ICON_PREVIEW,
         IDC_LIGHT_MODE_DEFAULT_STYLE_COMBO, IDC_LIGHT_MODE_SKIN_COMBO, IDC_LIST1,
         IDC_MOVE_DOWN_BUTTON, IDC_MOVE_UP_BUTTON, IDC_RESTORE_DEFAULT_BUTTON,
         IDC_TASKBAR_WND_SNAP_CHECK, IDC_WIDTET_WIDTH_EDIT, IDC_WINDOW_OFFSET_LEFT_EDIT,
-        IDC_WINDOW_OFFSET_TOP_EDIT, IDD_ATUO_ADAPT_SETTING_DIALOG,
+        IDC_WINDOW_OFFSET_TOP_EDIT, IDCANCEL, IDD_ATUO_ADAPT_SETTING_DIALOG,
         IDD_DISPLAY_TEXT_SETTINGS_DIALOG, IDD_ICON_SELECT_DIALOG, IDD_MAIN_COLOR_DIALOG,
         IDD_SELECT_CONNECTIONS_DIALOG, IDD_SELECT_ORDER_DIALOG, IDD_SKIN_AUTO_ADAPT_DLG,
         IDD_TASKBAR_COLOR_DIALOG, IDD_WIN11_TASKBAR_SETTING_DLG, IDOK,
@@ -354,7 +354,13 @@ mod win {
                 let i2 = format!("{icon_lbl} 2");
                 let i3 = format!("{icon_lbl} 3");
                 let i4 = format!("{icon_lbl} 4");
-                let items = [def.as_str(), i1.as_str(), i2.as_str(), i3.as_str(), i4.as_str()];
+                let items = [
+                    def.as_str(),
+                    i1.as_str(),
+                    i2.as_str(),
+                    i3.as_str(),
+                    i4.as_str(),
+                ];
                 let (sel, adapt) = ICON_SEL_STATE.with(|s| *s.borrow());
                 combo_reset_and_fill(hwnd, IDC_COMBO1, &items, usize::from(sel).min(4));
                 set_check(hwnd, IDC_AUTO_ADAPT_CHECK, adapt);
@@ -484,7 +490,13 @@ mod win {
     fn refill_order_listbox(dlg: HWND, sel: usize) {
         // SAFETY: Populating owner-drawn listbox with current `ORDER_STATE`.
         unsafe {
-            let _ = SendDlgItemMessageW(dlg, i32::from(IDC_LIST1), LB_RESETCONTENT, WPARAM(0), LPARAM(0));
+            let _ = SendDlgItemMessageW(
+                dlg,
+                i32::from(IDC_LIST1),
+                LB_RESETCONTENT,
+                WPARAM(0),
+                LPARAM(0),
+            );
             ORDER_STATE.with(|s| {
                 for entry in s.borrow().iter() {
                     let w = to_wide(&entry.label);
@@ -497,7 +509,13 @@ mod win {
                     );
                 }
             });
-            let _ = SendDlgItemMessageW(dlg, i32::from(IDC_LIST1), LB_SETCURSEL, WPARAM(sel), LPARAM(0));
+            let _ = SendDlgItemMessageW(
+                dlg,
+                i32::from(IDC_LIST1),
+                LB_SETCURSEL,
+                WPARAM(sel),
+                LPARAM(0),
+            );
         }
     }
 
@@ -530,7 +548,13 @@ mod win {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
                 let cur = unsafe {
-                    SendDlgItemMessageW(hwnd, i32::from(IDC_LIST1), LB_GETCURSEL, WPARAM(0), LPARAM(0))
+                    SendDlgItemMessageW(
+                        hwnd,
+                        i32::from(IDC_LIST1),
+                        LB_GETCURSEL,
+                        WPARAM(0),
+                        LPARAM(0),
+                    )
                 }
                 .0;
                 match id {
@@ -660,7 +684,9 @@ mod win {
                 let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
                 if dis.CtlID == u32::from(IDC_LIST1) && dis.itemID != u32::MAX {
                     let idx = dis.itemID as usize;
-                    if let Some((name, checked)) = CONN_HIDE_STATE.with(|s| s.borrow().get(idx).cloned()) {
+                    if let Some((name, checked)) =
+                        CONN_HIDE_STATE.with(|s| s.borrow().get(idx).cloned())
+                    {
                         draw_checklist_row(dis, &name, checked);
                     }
                     return 1;
@@ -672,7 +698,13 @@ mod win {
                 let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
                 if id == IDC_LIST1 && code == LBN_DBLCLK {
                     let cur = unsafe {
-                        SendDlgItemMessageW(hwnd, i32::from(IDC_LIST1), LB_GETCURSEL, WPARAM(0), LPARAM(0))
+                        SendDlgItemMessageW(
+                            hwnd,
+                            i32::from(IDC_LIST1),
+                            LB_GETCURSEL,
+                            WPARAM(0),
+                            LPARAM(0),
+                        )
                     }
                     .0;
                     if cur >= 0 {
@@ -744,7 +776,12 @@ mod win {
                 let nm = unsafe { &*(lparam.0 as *const NMHDR) };
                 if nm.idFrom == usize::from(IDC_LIST1) && nm.code == NM_DBLCLK {
                     let sel = unsafe {
-                        SendMessageW(nm.hwndFrom, LVM_GETNEXTITEM, WPARAM(usize::MAX), LPARAM(LVNI_SELECTED as isize))
+                        SendMessageW(
+                            nm.hwndFrom,
+                            LVM_GETNEXTITEM,
+                            WPARAM(usize::MAX),
+                            LPARAM(LVNI_SELECTED as isize),
+                        )
                     }
                     .0;
                     if let Some(di) = DisplayItem::from_index(sel.max(0) as usize) {
@@ -782,7 +819,12 @@ mod win {
             let map = s.borrow();
             for (idx, &di) in DisplayItem::ALL.iter().enumerate() {
                 let c = map.get(&di).copied().unwrap_or(0x00FF_FFFF);
-                let hex = format!("#{:02X}{:02X}{:02X}", c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF);
+                let hex = format!(
+                    "#{:02X}{:02X}{:02X}",
+                    c & 0xFF,
+                    (c >> 8) & 0xFF,
+                    (c >> 16) & 0xFF
+                );
                 lv_add_row(lv, idx as i32, &[&di.display_name(), &hex]);
             }
         });
@@ -820,7 +862,10 @@ mod win {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
                 if let Ok(lv) = unsafe { GetDlgItem(hwnd, i32::from(IDC_LIST1)) } {
-                    lv_init_columns(lv, &[(&load_text("IDS_ITEM"), 130), ("颜色 (双击修改)", 110)]);
+                    lv_init_columns(
+                        lv,
+                        &[(&load_text("IDS_ITEM"), 130), ("颜色 (双击修改)", 110)],
+                    );
                     refresh_tb_color_list(lv);
                 }
                 1
@@ -829,7 +874,12 @@ mod win {
                 let nm = unsafe { &*(lparam.0 as *const NMHDR) };
                 if nm.idFrom == usize::from(IDC_LIST1) && nm.code == NM_DBLCLK {
                     let sel = unsafe {
-                        SendMessageW(nm.hwndFrom, LVM_GETNEXTITEM, WPARAM(usize::MAX), LPARAM(LVNI_SELECTED as isize))
+                        SendMessageW(
+                            nm.hwndFrom,
+                            LVM_GETNEXTITEM,
+                            WPARAM(usize::MAX),
+                            LPARAM(LVNI_SELECTED as isize),
+                        )
                     }
                     .0;
                     if sel >= 0 {
@@ -1003,7 +1053,12 @@ mod win {
                 right: dis.rcItem.left + 4 + box_sz,
                 bottom: box_top + box_sz,
             };
-            let state = DFCS_BUTTONCHECK | if checked { DFCS_CHECKED } else { windows::Win32::Graphics::Gdi::DFCS_STATE(0) };
+            let state = DFCS_BUTTONCHECK
+                | if checked {
+                    DFCS_CHECKED
+                } else {
+                    windows::Win32::Graphics::Gdi::DFCS_STATE(0)
+                };
             let _ = DrawFrameControl(dis.hDC, &mut cb_rc, DFC_BUTTON, state);
 
             SetBkMode(dis.hDC, TRANSPARENT);
