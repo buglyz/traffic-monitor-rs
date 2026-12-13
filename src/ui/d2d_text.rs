@@ -163,7 +163,9 @@ mod win {
                 return Ok(());
             }
 
-            let needed = (bw as usize).saturating_mul(bh as usize).saturating_mul(bpp);
+            let needed = (bw as usize)
+                .saturating_mul(bh as usize)
+                .saturating_mul(bpp);
             if ctx.scratch.len() < needed {
                 ctx.scratch.resize(needed, 0);
             }
