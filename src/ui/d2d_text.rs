@@ -83,10 +83,7 @@ mod win {
         fn get_or_create_format(&mut self, font: &FontInfo, dpi: i32) -> Option<IDWriteTextFormat> {
             let eff_dpi = dpi.max(96);
             let px_size = (font.size.clamp(5, 72) as f32) * (eff_dpi as f32) / 72.0;
-            let key = format!(
-                "{}|{:.2}|{}|{}",
-                font.name, px_size, font.bold, font.italic
-            );
+            let key = format!("{}|{:.2}|{}|{}", font.name, px_size, font.bold, font.italic);
             if self.cached_format_key == key
                 && let Some(ref fmt) = self.cached_format
             {
