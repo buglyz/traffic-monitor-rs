@@ -17,25 +17,31 @@ mod win {
     use crate::i18n::{load_text, translate_dialog};
     use crate::resource::{
         IDC_AUTO_ADAPT_LIGHT_THEME_CHECK, IDC_AUTO_ADAPT_SETTINGS_BUTTON,
-        IDC_AUTO_SET_BACK_COLOR_CHECK, IDC_BACKGROUND_TRANSPARENT_CHECK, IDC_CM_GRAPH_BAR_RADIO,
-        IDC_CM_GRAPH_PLOT_RADIO, IDC_DEFAULT_STYLE_BUTTON, IDC_DIGIT_NUMBER_COMBO,
-        IDC_DISPLAY_TEXT_SETTING_BUTTON, IDC_DISPLAY_TO_SHOW_TASKBAR_WND_COMBO,
-        IDC_DOUBLE_CLICK_COMBO, IDC_EXE_PATH_EDIT, IDC_FONT_NAME_EDIT1, IDC_FONT_SIZE_EDIT1,
-        IDC_GDI_RADIO, IDC_HIDE_PERCENTAGE_CHECK, IDC_HIDE_UNIT_CHECK,
-        IDC_HORIZONTAL_ARRANGE_CHECK, IDC_ITEM_SPACE_EDIT, IDC_MEMORY_DISPLAY_COMBO,
-        IDC_NET_SPEED_FIGURE_MAX_VALUE_EDIT, IDC_NET_SPEED_FIGURE_MAX_VALUE_UNIT_COMBO,
+        IDC_AUTO_SET_BACK_COLOR_CHECK, IDC_BACK_COLOR_STATIC, IDC_BACKGROUND_TRANSPARENT_CHECK,
+        IDC_BROWSE_BUTTON, IDC_CHARACTOR_STATIC, IDC_CM_GRAPH_BAR_RADIO, IDC_CM_GRAPH_PLOT_RADIO,
+        IDC_DEFAULT_STYLE_BUTTON, IDC_DIGIT_NUMBER_COMBO, IDC_DISPLAY_TEXT_SETTING_BUTTON,
+        IDC_DISPLAY_TO_SHOW_TASKBAR_WND_COMBO, IDC_DISPLAY_TO_SHOW_TASKBAR_WND_STATIC,
+        IDC_DOUBLE_CLICK_ACTION_STATIC, IDC_DOUBLE_CLICK_COMBO, IDC_EXE_PATH_EDIT,
+        IDC_EXE_PATH_STATIC, IDC_FONT_NAME_EDIT1, IDC_FONT_SIZE_EDIT1, IDC_FONT_SIZE_STATIC,
+        IDC_FONT_STATIC, IDC_GDI_RADIO, IDC_GRAPH_DISPLAY_MODE_STATIC, IDC_HIDE_PERCENTAGE_CHECK,
+        IDC_HIDE_UNIT_CHECK, IDC_HORIZONTAL_ARRANGE_CHECK, IDC_ITEM_SPACE_EDIT,
+        IDC_ITEM_SPACING_STATIC, IDC_MEMORY_DISPLAY_COMBO, IDC_NET_SPEED_FIGURE_MAX_VALUE_EDIT,
+        IDC_NET_SPEED_FIGURE_MAX_VALUE_UNIT_COMBO, IDC_NET_SPEED_MAX_VALUE_STATIC,
+        IDC_NET_SPEED_WIDTH_STATIC, IDC_PIXELS_STATIC, IDC_PIXELS_STATIC1,
         IDC_SEPARATE_VALUE_UNIT_CHECK, IDC_SET_FONT_BUTTON1, IDC_SET_ORDER_BUTTON,
         IDC_SHOW_DASHED_BOX, IDC_SHOW_NET_SPEED_FIGURE_CHECK, IDC_SHOW_STATUS_BAR_CHECK,
         IDC_SHOW_TOOL_TIP_CHK, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, IDC_SPEED_SHORT_MODE_CHECK,
         IDC_TASKBAR_WND_ON_LEFT_CHECK, IDC_TEXT_COLOR_STATIC1, IDC_TEXT_COLOR_STATIC2,
-        IDC_TEXT_COLOR_STATIC3, IDC_UNIT_BIT_RADIO, IDC_UNIT_BYTE_RADIO, IDC_UNIT_COMBO,
-        IDC_USAGE_GRAPH_FOLLOW_SYSTEM_CHECK, IDC_VALUE_RIGHT_ALIGN_CHECK, IDC_VERTICAL_MARGIN_EDIT,
-        IDC_WIN11_SETTINGS_BUTTON,
+        IDC_TEXT_COLOR_STATIC3, IDC_TXT_COLOR_STATIC, IDC_UNIT_BIT_RADIO, IDC_UNIT_BYTE_RADIO,
+        IDC_UNIT_COMBO, IDC_USAGE_GRAPH_COLOR_STATIC, IDC_USAGE_GRAPH_FOLLOW_SYSTEM_CHECK,
+        IDC_VALUE_RIGHT_ALIGN_CHECK, IDC_VERTICAL_MARGIN_EDIT, IDC_VERTICAL_MARGIN_STATIC,
+        IDC_WIN11_SETTINGS_BUTTON, TXT_MEMORY_DISPLAY_MODE,
     };
     use crate::ui::dialogs::helpers::{
-        combo_get_sel, combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text,
-        handle_mousewheel_scroll, handle_vscroll, invalidate_dlg_item, make_static_clickable,
-        replace_color_brush, set_check, set_dlg_text, setup_vertical_scroll,
+        COL_C0, COL_L1, COL_L2, COL_L3, COL_L4, COL_R1, COL_R2, COL_R3, combo_get_sel,
+        combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text, handle_mousewheel_scroll,
+        handle_vscroll, invalidate_dlg_item, make_static_clickable, replace_color_brush,
+        reposition_text_based_controls, set_check, set_dlg_text, setup_vertical_scroll,
     };
     use crate::ui::dialogs::options::{with_draft, with_draft_mut};
     use crate::ui::dialogs::sub_dialogs::{
@@ -103,7 +109,7 @@ mod win {
         );
         set_check(hwnd, IDC_SHOW_TOOL_TIP_CHK, p.show_tool_tip);
 
-        let m0 = load_text("IDS_MEMORY_USAGE_PERCENTAGE");
+        let m0 = load_text("IDS_USAGE_PERCENTAGE");
         let m1 = load_text("IDS_MEMORY_USED");
         let m2 = load_text("IDS_MEMORY_AVAILABLE");
         let mem_idx = match p.memory_display {
@@ -290,6 +296,7 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
+                reposition_taskbar_controls(hwnd);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC1);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC2);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC3);
@@ -474,11 +481,10 @@ mod win {
         unsafe {
             let _ = GetWindowRect(btn, &mut rc);
             let menu = CreatePopupMenu().ok()?;
-            for (i, key) in ["IDS_PRESET1", "IDS_PRESET2", "IDS_PRESET3", "IDS_PRESET4"]
-                .iter()
-                .enumerate()
-            {
-                let w = to_wide(&load_text(key));
+            let preset_word = load_text("IDS_PRESET");
+            for i in 0..4usize {
+                let label = format!("{preset_word} {}", i + 1);
+                let w = to_wide(&label);
                 let _ = AppendMenuW(menu, MF_STRING, i + 1, PCWSTR(w.as_ptr()));
             }
             let cmd = TrackPopupMenu(
@@ -497,6 +503,107 @@ mod win {
                 None
             }
         }
+    }
+
+    /// Direct port of `CTaskBarSettingsDlg::InitializeControls` (`TaskBarSettingsDlg.cpp:135-205`).
+    fn reposition_taskbar_controls(hwnd: HWND) {
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L1, IDC_FONT_STATIC, 0),
+                (COL_C0, IDC_FONT_NAME_EDIT1, 0),
+                (COL_R1, IDC_FONT_SIZE_STATIC, 0),
+                (COL_R2, IDC_FONT_SIZE_EDIT1, 0),
+                (COL_R3, IDC_SET_FONT_BUTTON1, 16),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L2, IDC_TXT_COLOR_STATIC, 0),
+                (COL_L1, IDC_TEXT_COLOR_STATIC1, 0),
+                (COL_C0, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, 16),
+                (COL_R1, IDC_DEFAULT_STYLE_BUTTON, 16),
+                (COL_L2, IDC_BACK_COLOR_STATIC, 0),
+                (COL_L1, IDC_TEXT_COLOR_STATIC2, 0),
+                (COL_C0, IDC_BACKGROUND_TRANSPARENT_CHECK, 16),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_C0, IDC_AUTO_ADAPT_LIGHT_THEME_CHECK, 16),
+                (COL_R1, IDC_AUTO_ADAPT_SETTINGS_BUTTON, 16),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_NET_SPEED_WIDTH_STATIC, 0),
+                (COL_L3, IDC_DIGIT_NUMBER_COMBO, 0),
+                (COL_L2, IDC_CHARACTOR_STATIC, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L1, TXT_MEMORY_DISPLAY_MODE, 0),
+                (COL_C0, IDC_MEMORY_DISPLAY_COMBO, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_ITEM_SPACING_STATIC, 0),
+                (COL_L3, IDC_ITEM_SPACE_EDIT, 0),
+                (COL_L2, IDC_PIXELS_STATIC, 0),
+                (COL_L4, IDC_VERTICAL_MARGIN_STATIC, 0),
+                (COL_L3, IDC_VERTICAL_MARGIN_EDIT, 0),
+                (COL_L2, IDC_PIXELS_STATIC1, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L1, IDC_DISPLAY_TO_SHOW_TASKBAR_WND_STATIC, 0),
+                (COL_C0, IDC_DISPLAY_TO_SHOW_TASKBAR_WND_COMBO, 0),
+            ],
+        );
+        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_WIN11_SETTINGS_BUTTON, 16)]);
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L1, IDC_DOUBLE_CLICK_ACTION_STATIC, 0),
+                (COL_C0, IDC_DOUBLE_CLICK_COMBO, 0),
+                (COL_L1, IDC_EXE_PATH_STATIC, 0),
+                (COL_C0, IDC_EXE_PATH_EDIT, 0),
+                (COL_R1, IDC_BROWSE_BUTTON, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_NET_SPEED_MAX_VALUE_STATIC, 0),
+                (COL_L3, IDC_NET_SPEED_FIGURE_MAX_VALUE_EDIT, 0),
+                (COL_L2, IDC_NET_SPEED_FIGURE_MAX_VALUE_UNIT_COMBO, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L2, IDC_USAGE_GRAPH_COLOR_STATIC, 0),
+                (COL_L1, IDC_TEXT_COLOR_STATIC3, 0),
+                (COL_C0, IDC_USAGE_GRAPH_FOLLOW_SYSTEM_CHECK, 16),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_GRAPH_DISPLAY_MODE_STATIC, 0),
+                (COL_L3, IDC_CM_GRAPH_BAR_RADIO, 16),
+                (COL_L2, IDC_CM_GRAPH_PLOT_RADIO, 16),
+            ],
+        );
     }
 }
 

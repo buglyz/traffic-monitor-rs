@@ -324,6 +324,172 @@ pub mod helpers {
             let _ = unsafe { InvalidateRect(ctrl, None, true) };
         }
     }
+
+    /// Column index constants matching upstream `CBaseDialog::CtrlTextInfo::Col`.
+    pub const COL_L4: i32 = -4;
+    pub const COL_L3: i32 = -3;
+    pub const COL_L2: i32 = -2;
+    pub const COL_L1: i32 = -1;
+    pub const COL_C0: i32 = 0;
+    pub const COL_R1: i32 = 1;
+    pub const COL_R2: i32 = 2;
+    pub const COL_R3: i32 = 3;
+
+    /// Direct port of `CBaseDialog::RepositionTextBasedControls` from `BaseDialog.cpp`.
+    /// Automatically expands translated labels and shifts sibling controls so no text clips.
+    pub fn reposition_text_based_controls(dlg: HWND, items: &[(i32, u16, i32)]) {
+        use std::collections::BTreeMap;
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::Graphics::Gdi::{
+            DT_CALCRECT, DrawTextW, GetDC, HFONT, ReleaseDC, ScreenToClient, SelectObject,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WM_GETFONT,
+        };
+
+        let dpi = crate::win32::get_window_dpi(dlg);
+        let center_min_width = (24 * dpi) / 96;
+
+        // SAFETY: Querying dialog font and measuring text extents on dialog DC.
+        let dc = unsafe { GetDC(dlg) };
+        if dc.is_invalid() {
+            return;
+        }
+        let raw_font = unsafe { SendMessageW(dlg, WM_GETFONT, WPARAM(0), LPARAM(0)) }.0;
+        let hfont = HFONT(raw_font as *mut _);
+        let old_font = if !hfont.0.is_null() {
+            Some(unsafe { SelectObject(dc, hfont) })
+        } else {
+            None
+        };
+
+        let mut col_info: BTreeMap<i32, (i32, i32)> = BTreeMap::new();
+        let mut items_info: Vec<(i32, HWND, RECT)> = Vec::with_capacity(items.len());
+        let mut center_left = 0i32;
+        let mut center_right = i32::MAX;
+
+        for &(col, id, ext_w_96) in items {
+            let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) else {
+                continue;
+            };
+            let mut wr = RECT::default();
+            if unsafe { GetWindowRect(ctrl, &mut wr) }.is_err() {
+                continue;
+            }
+            let mut tl = POINT {
+                x: wr.left,
+                y: wr.top,
+            };
+            let mut br = POINT {
+                x: wr.right,
+                y: wr.bottom,
+            };
+            unsafe {
+                let _ = ScreenToClient(dlg, &mut tl);
+                let _ = ScreenToClient(dlg, &mut br);
+            }
+            let rect = RECT {
+                left: tl.x,
+                top: tl.y,
+                right: br.x,
+                bottom: br.y,
+            };
+            let mut buf = [0u16; 256];
+            let len = unsafe { GetWindowTextW(ctrl, &mut buf) };
+            let text_w = if len > 0 {
+                let mut tr = RECT::default();
+                let _ = unsafe { DrawTextW(dc, &mut buf[..len as usize], &mut tr, DT_CALCRECT) };
+                tr.right - tr.left
+            } else {
+                0
+            };
+            let ext_px = (ext_w_96 * dpi) / 96;
+            let dx = (text_w + ext_px - (rect.right - rect.left)).max(0);
+            let entry = col_info.entry(col).or_insert((0, 0));
+            if entry.0 < dx {
+                entry.0 = dx;
+            }
+            if col < 0 && center_left < rect.right {
+                center_left = rect.right;
+            }
+            if col > 0 && center_right > rect.left {
+                center_right = rect.left;
+            }
+            if col == 0 {
+                if center_left < rect.left {
+                    center_left = rect.left;
+                }
+                if center_right > rect.right {
+                    center_right = rect.right;
+                }
+            }
+            items_info.push((col, ctrl, rect));
+        }
+
+        if let Some(old) = old_font {
+            unsafe {
+                SelectObject(dc, old);
+            }
+        }
+        let _ = unsafe { ReleaseDC(dlg, dc) };
+
+        if center_right == i32::MAX {
+            let mut cr = RECT::default();
+            let _ = unsafe { GetClientRect(dlg, &mut cr) };
+            center_right = cr.right - cr.left;
+        }
+
+        let mut dx_sum_left = 0i32;
+        let mut dx_sum_right = 0i32;
+        for (&col, val) in &mut col_info {
+            if col < 0 {
+                val.1 = dx_sum_left;
+                dx_sum_left += val.0;
+            } else if col > 0 {
+                val.1 = dx_sum_right;
+                dx_sum_right += val.0;
+            }
+        }
+
+        let mut scale = 1.0f32;
+        let total_dx = dx_sum_left + dx_sum_right;
+        if total_dx > 0 && (center_right - center_left - total_dx) < center_min_width {
+            let avail = (center_right - center_left - center_min_width).max(0);
+            scale = (avail as f32) / (total_dx as f32);
+            dx_sum_left = (dx_sum_left as f32 * scale + 0.5) as i32;
+            dx_sum_right = (dx_sum_right as f32 * scale + 0.5) as i32;
+        }
+
+        for (col, ctrl, rect) in items_info {
+            let (raw_dx, raw_sum) = col_info.get(&col).copied().unwrap_or((0, 0));
+            let dx = (raw_dx as f32 * scale + 0.5) as i32;
+            let sum_dx = (raw_sum as f32 * scale + 0.5) as i32;
+            let w = rect.right - rect.left;
+            let h = rect.bottom - rect.top;
+            let (nx, nw) = if col < 0 {
+                (rect.left + sum_dx, w + dx)
+            } else if col > 0 {
+                (rect.left + sum_dx - dx_sum_right, w + dx)
+            } else {
+                (
+                    rect.left + dx_sum_left,
+                    (w - dx_sum_left - dx_sum_right).max(16),
+                )
+            };
+            // SAFETY: Repositioning child control inside valid dialog HWND.
+            let _ = unsafe {
+                SetWindowPos(
+                    ctrl,
+                    HWND::default(),
+                    nx,
+                    rect.top,
+                    nw.max(8),
+                    h,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+        }
+    }
 }
 
 #[cfg(windows)]

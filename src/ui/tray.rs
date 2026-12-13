@@ -17,7 +17,7 @@ mod win {
     use windows::core::PCWSTR;
 
     use crate::config::{AdapterSelection, AppConfig, DoubleClickAction};
-    use crate::i18n::{load_menu_resource, load_menu_text, load_text};
+    use crate::i18n::{load_menu_resource, load_text};
     use crate::monitor::AdapterSnapshot;
     use crate::plugin::PluginManager;
     use crate::resource::{
@@ -298,7 +298,7 @@ mod win {
             }
 
             let _ = AppendMenuW(conn_menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let refresh_text = load_menu_text("TXT_REFRESH_CONNECTION_LIST");
+            let refresh_text = load_text("IDS_REFRESH_CONNECTION_LIST");
             let refresh_w = to_wide(&refresh_text);
             let _ = AppendMenuW(
                 conn_menu,

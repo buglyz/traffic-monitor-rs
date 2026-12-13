@@ -27,30 +27,40 @@ mod win {
     use crate::resource::{
         IDC_ALOW_OUT_OF_BORDER_CHECK, IDC_ALWAYS_ON_TOP_CHECK, IDC_APPLY_BUTTON,
         IDC_AUTO_RUN_CHECK, IDC_AUTO_RUN_METHOD_REGESTRY_RADIO,
-        IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO, IDC_CHECK_UPDATE_CHECK, IDC_CPU_CHECK,
-        IDC_CPU_TEMP_TIP_CHECK, IDC_CPU_TEMP_TIP_EDIT, IDC_DISPLAY_TEXT_SETTING_BUTTON,
-        IDC_DOUBLE_CLICK_COMBO, IDC_EXE_PATH_EDIT, IDC_FONT_NAME_EDIT, IDC_FONT_SIZE_EDIT,
-        IDC_FULLSCREEN_HIDE_CHECK, IDC_GITEE_RADIO, IDC_GITHUB_RADIO, IDC_GPU_CHECK,
-        IDC_GPU_TEMP_TIP_CHECK, IDC_GPU_TEMP_TIP_EDIT, IDC_HDD_CHECK, IDC_HDD_TEMP_TIP_CHECK,
-        IDC_HDD_TIP_EDIT, IDC_HIDE_PERCENTAGE_CHECK, IDC_HIDE_UNIT_CHECK, IDC_LANGUAGE_COMBO,
-        IDC_LOCK_WINDOW_POS_CHECK, IDC_MBD_CHECK, IDC_MBD_TEMP_TIP_CHECK, IDC_MBD_TEMP_TIP_EDIT,
-        IDC_MEMORY_DISPLAY_COMBO, IDC_MEMORY_USAGE_TIP_CHECK, IDC_MEMORY_USAGE_TIP_EDIT,
-        IDC_MONITOR_SPAN_EDIT, IDC_MOUSE_PENETRATE_CHECK, IDC_OPEN_CONFIG_PATH_BUTTON,
+        IDC_AUTO_RUN_METHOD_TASK_SCHEDULE_RADIO, IDC_BROWSE_BUTTON, IDC_CHECK_NOW_BUTTON,
+        IDC_CHECK_UPDATE_CHECK, IDC_CPU_CHECK, IDC_CPU_TEMP_STATIC, IDC_CPU_TEMP_TIP_CHECK,
+        IDC_CPU_TEMP_TIP_EDIT, IDC_DISPLAY_TEXT_SETTING_BUTTON, IDC_DOUBLE_CLICK_ACTION_STATIC,
+        IDC_DOUBLE_CLICK_COMBO, IDC_EXE_PATH_EDIT, IDC_EXE_PATH_STATIC, IDC_FONT_NAME_EDIT,
+        IDC_FONT_SIZE_EDIT, IDC_FONT_SIZE_STATIC, IDC_FONT_STATIC, IDC_FULLSCREEN_HIDE_CHECK,
+        IDC_GITEE_RADIO, IDC_GITHUB_RADIO, IDC_GPU_CHECK, IDC_GPU_TEMP_STATIC,
+        IDC_GPU_TEMP_TIP_CHECK, IDC_GPU_TEMP_TIP_EDIT, IDC_HDD_CHECK, IDC_HDD_STATIC,
+        IDC_HDD_TEMP_TIP_CHECK, IDC_HDD_TIP_EDIT, IDC_HIDE_PERCENTAGE_CHECK, IDC_HIDE_UNIT_CHECK,
+        IDC_LANGUAGE_COMBO, IDC_LANGUAGE_STATIC, IDC_LOCK_WINDOW_POS_CHECK, IDC_MBD_CHECK,
+        IDC_MBD_TEMP_STATIC, IDC_MBD_TEMP_TIP_CHECK, IDC_MBD_TEMP_TIP_EDIT,
+        IDC_MEMORY_DISPLAY_COMBO, IDC_MEMORY_DISPLAY_MODE_STATIC, IDC_MEMORY_USAGE_BACK_STATIC,
+        IDC_MEMORY_USAGE_TIP_CHECK, IDC_MEMORY_USAGE_TIP_EDIT, IDC_MILLISECONDS_STATIC,
+        IDC_MONITOR_INTERVAL_STATIC, IDC_MONITOR_SPAN_EDIT, IDC_MOUSE_PENETRATE_CHECK,
+        IDC_OPEN_CONFIG_PATH_BUTTON, IDC_PLUGIN_MANAGE_BUTTON, IDC_RESET_AUTO_RUN_BUTTON,
         IDC_RESOTRE_SKIN_DEFAULT_BUTTON, IDC_RESTORE_DEFAULT_TIME_SPAN_BUTTON,
         IDC_SAVE_TO_APPDATA_RADIO, IDC_SAVE_TO_PROGRAM_DIR_RADIO, IDC_SELECT_CONNECTIONS_BUTTON,
-        IDC_SEPARATE_VALUE_UNIT_CHECK, IDC_SET_FONT_BUTTON, IDC_SHOW_ALL_CONNECTION_CHECK,
-        IDC_SHOW_NOTIFY_ICON_CHECK, IDC_SHOW_TOOL_TIP_CHK, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK,
-        IDC_SPEED_SHORT_MODE_CHECK2, IDC_SWITCH_UP_DOWN_CHECK, IDC_TAB1, IDC_TEXT_COLOR_STATIC,
+        IDC_SELECT_CPU_COMBO, IDC_SELECT_CPU_STATIC, IDC_SELECT_HARD_DISK_COMBO,
+        IDC_SELECT_HDD_STATIC, IDC_SEPARATE_VALUE_UNIT_CHECK, IDC_SET_FONT_BUTTON,
+        IDC_SHOW_ALL_CONNECTION_CHECK, IDC_SHOW_NOTIFY_ICON_CHECK, IDC_SHOW_TOOL_TIP_CHK,
+        IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, IDC_SPEED_SHORT_MODE_CHECK2, IDC_SWITCH_UP_DOWN_CHECK,
+        IDC_TAB1, IDC_TEXT_COLOR_STATIC, IDC_TODAY_TRAFFIC_BACK_STATIC,
         IDC_TODAY_TRAFFIC_TIP_CHECK, IDC_TODAY_TRAFFIC_TIP_COMBO, IDC_TODAY_TRAFFIC_TIP_EDIT,
-        IDC_UNIT_BIT_RADIO, IDC_UNIT_BYTE_RADIO, IDC_UNIT_COMBO, IDC_USE_CPU_TIME_RADIO,
-        IDC_USE_PDH_RADIO, IDCANCEL, IDD_GENERAL_SETTINGS_DIALOG, IDD_MAIN_WND_SETTINGS_DIALOG,
-        IDD_OPTIONS_DIALOG, IDD_TASKBAR_SETTINGS_DIALOG, IDOK,
+        IDC_TXT_COLOR_LABEL_STATIC, IDC_UNIT_BIT_RADIO, IDC_UNIT_BYTE_RADIO, IDC_UNIT_COMBO,
+        IDC_UPDATE_SORUCE_STATIC, IDC_USE_CPU_TIME_RADIO, IDC_USE_PDH_RADIO, IDCANCEL,
+        IDD_GENERAL_SETTINGS_DIALOG, IDD_MAIN_WND_SETTINGS_DIALOG, IDD_OPTIONS_DIALOG,
+        IDD_TASKBAR_SETTINGS_DIALOG, IDOK,
     };
     use crate::skin::SkinFile;
     use crate::ui::dialogs::helpers::{
-        combo_get_sel, combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text,
-        handle_mousewheel_scroll, handle_vscroll, init_rc_dialog, invalidate_dlg_item,
-        make_static_clickable, replace_color_brush, set_check, set_dlg_text, setup_vertical_scroll,
+        COL_C0, COL_L1, COL_L2, COL_L3, COL_L4, COL_R1, COL_R2, COL_R3, combo_get_sel,
+        combo_reset_and_fill, get_check, get_dlg_i32, get_dlg_text, handle_mousewheel_scroll,
+        handle_vscroll, init_rc_dialog, invalidate_dlg_item, make_static_clickable,
+        replace_color_brush, reposition_text_based_controls, set_check, set_dlg_text,
+        setup_vertical_scroll,
     };
     use crate::ui::dialogs::sub_dialogs::{
         show_display_text_dialog, show_main_color_dialog, show_select_connections_dialog,
@@ -338,7 +348,7 @@ mod win {
         );
         set_check(hwnd, IDC_SHOW_TOOL_TIP_CHK, p.show_tool_tip);
 
-        let m0 = load_text("IDS_MEMORY_USAGE_PERCENTAGE");
+        let m0 = load_text("IDS_USAGE_PERCENTAGE");
         let m1 = load_text("IDS_MEMORY_USED");
         let m2 = load_text("IDS_MEMORY_AVAILABLE");
         let mem_idx = match p.memory_display {
@@ -453,6 +463,7 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
+                reposition_main_controls(hwnd);
                 make_static_clickable(hwnd, IDC_TEXT_COLOR_STATIC);
                 with_draft(|d| load_main_tab(hwnd, &d.cfg));
                 1
@@ -697,6 +708,7 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 translate_dialog(hwnd);
+                reposition_general_controls(hwnd);
                 GEN_SCROLL_Y.with(|y| *y.borrow_mut() = 0);
                 setup_vertical_scroll(hwnd, content_h);
                 with_draft(|d| load_general_tab(hwnd, &d.cfg));
@@ -740,6 +752,117 @@ mod win {
             }
             _ => 0,
         }
+    }
+
+    /// Direct port of `CMainWndSettingsDlg::InitializeControls` (`MainWndSettingsDlg.cpp:36-70`).
+    fn reposition_main_controls(hwnd: HWND) {
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_FONT_STATIC, 0),
+                (COL_C0, IDC_FONT_NAME_EDIT, 0),
+                (COL_R1, IDC_FONT_SIZE_STATIC, 0),
+                (COL_R2, IDC_FONT_SIZE_EDIT, 0),
+                (COL_R3, IDC_SET_FONT_BUTTON, 16),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L2, IDC_TXT_COLOR_LABEL_STATIC, 0),
+                (COL_L1, IDC_TEXT_COLOR_STATIC, 0),
+                (COL_C0, IDC_SPECIFY_EACH_ITEM_COLOR_CHECK, 16),
+                (COL_R1, IDC_RESOTRE_SKIN_DEFAULT_BUTTON, 16),
+            ],
+        );
+        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_DISPLAY_TEXT_SETTING_BUTTON, 16)]);
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L1, IDC_MEMORY_DISPLAY_MODE_STATIC, 0),
+                (COL_C0, IDC_MEMORY_DISPLAY_COMBO, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L1, IDC_DOUBLE_CLICK_ACTION_STATIC, 0),
+                (COL_C0, IDC_DOUBLE_CLICK_COMBO, 0),
+                (COL_L1, IDC_EXE_PATH_STATIC, 0),
+                (COL_C0, IDC_EXE_PATH_EDIT, 0),
+                (COL_R1, IDC_BROWSE_BUTTON, 0),
+            ],
+        );
+    }
+
+    /// Direct port of `CGeneralSettingsDlg::InitializeControls` (`GeneralSettingsDlg.cpp:69-134`).
+    fn reposition_general_controls(hwnd: HWND) {
+        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_CHECK_NOW_BUTTON, 16)]);
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_UPDATE_SORUCE_STATIC, 0),
+                (COL_L3, IDC_GITHUB_RADIO, 0),
+                (COL_L2, IDC_GITEE_RADIO, 0),
+            ],
+        );
+        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_RESET_AUTO_RUN_BUTTON, 16)]);
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_LANGUAGE_STATIC, 0),
+                (COL_L3, IDC_LANGUAGE_COMBO, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_TODAY_TRAFFIC_TIP_CHECK, 24),
+                (COL_L3, IDC_TODAY_TRAFFIC_TIP_EDIT, 0),
+                (COL_L2, IDC_TODAY_TRAFFIC_TIP_COMBO, 0),
+                (COL_L1, IDC_TODAY_TRAFFIC_BACK_STATIC, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_MEMORY_USAGE_TIP_CHECK, 24),
+                (COL_L3, IDC_MEMORY_USAGE_TIP_EDIT, 0),
+                (COL_L2, IDC_MEMORY_USAGE_BACK_STATIC, 0),
+                (COL_L4, IDC_CPU_TEMP_TIP_CHECK, 24),
+                (COL_L3, IDC_CPU_TEMP_TIP_EDIT, 0),
+                (COL_L2, IDC_CPU_TEMP_STATIC, 0),
+                (COL_L4, IDC_GPU_TEMP_TIP_CHECK, 24),
+                (COL_L3, IDC_GPU_TEMP_TIP_EDIT, 0),
+                (COL_L2, IDC_GPU_TEMP_STATIC, 0),
+                (COL_L4, IDC_HDD_TEMP_TIP_CHECK, 24),
+                (COL_L3, IDC_HDD_TIP_EDIT, 0),
+                (COL_L2, IDC_HDD_STATIC, 0),
+                (COL_L4, IDC_MBD_TEMP_TIP_CHECK, 24),
+                (COL_L3, IDC_MBD_TEMP_TIP_EDIT, 0),
+                (COL_L2, IDC_MBD_TEMP_STATIC, 0),
+            ],
+        );
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L1, IDC_SELECT_HDD_STATIC, 0),
+                (COL_C0, IDC_SELECT_HARD_DISK_COMBO, 0),
+                (COL_L1, IDC_SELECT_CPU_STATIC, 0),
+                (COL_C0, IDC_SELECT_CPU_COMBO, 0),
+            ],
+        );
+        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_SELECT_CONNECTIONS_BUTTON, 32)]);
+        reposition_text_based_controls(
+            hwnd,
+            &[
+                (COL_L4, IDC_MONITOR_INTERVAL_STATIC, 0),
+                (COL_L3, IDC_MONITOR_SPAN_EDIT, 0),
+                (COL_L2, IDC_MILLISECONDS_STATIC, 0),
+                (COL_L1, IDC_RESTORE_DEFAULT_TIME_SPAN_BUTTON, 16),
+            ],
+        );
+        reposition_text_based_controls(hwnd, &[(COL_L4, IDC_PLUGIN_MANAGE_BUTTON, 32)]);
     }
 }
 

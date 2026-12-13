@@ -317,6 +317,12 @@ mod tests {
     fn loads_embedded_zh_cn_strings() {
         assert_eq!(load_text("IDS_UPLOAD"), "上传");
         assert_eq!(load_text("IDS_DOWNLOAD"), "下载");
+        assert_eq!(load_text("IDS_USAGE_PERCENTAGE"), "已使用百分比");
+        assert_eq!(load_text("IDS_MEMORY_USED"), "内存已使用");
+        assert_eq!(load_text("IDS_MEMORY_AVAILABLE"), "内存可用");
+        assert_eq!(load_text("IDS_PRESET"), "预设");
+        assert_eq!(load_text("IDS_REFRESH_CONNECTION_LIST"), "刷新网络连接列表");
+        assert_eq!(load_text("IDS_AUTHOR"), "作者");
         assert!(!load_menu_text("TXT_OPTIONS").starts_with("TXT_"));
         assert!(!load_text("TXT_TITLE_OPTION").starts_with("TXT_"));
     }

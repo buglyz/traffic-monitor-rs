@@ -32,18 +32,20 @@ mod win {
     use crate::resource::{
         IDB_NOTIFY_ICON_PREVIEW, IDB_NOTIFY_ICON_PREVIEW_LIGHT, IDC_AUTO_ADAPT_CHECK,
         IDC_AUTO_SAVE_TO_PRESET_CHECK, IDC_AVOID_OVERLAP_RIGHT_WIDGETS_CHECK, IDC_COMBO1,
-        IDC_DARK_MODE_DEFAULT_STYLE_COMBO, IDC_DARK_MODE_SKIN_COMBO, IDC_ICON_PREVIEW,
-        IDC_LIGHT_MODE_DEFAULT_STYLE_COMBO, IDC_LIGHT_MODE_SKIN_COMBO, IDC_LIST1,
-        IDC_MOVE_DOWN_BUTTON, IDC_MOVE_UP_BUTTON, IDC_RESTORE_DEFAULT_BUTTON,
-        IDC_TASKBAR_WND_SNAP_CHECK, IDC_WIDTET_WIDTH_EDIT, IDC_WINDOW_OFFSET_LEFT_EDIT,
-        IDC_WINDOW_OFFSET_TOP_EDIT, IDCANCEL, IDD_ATUO_ADAPT_SETTING_DIALOG,
-        IDD_DISPLAY_TEXT_SETTINGS_DIALOG, IDD_ICON_SELECT_DIALOG, IDD_MAIN_COLOR_DIALOG,
-        IDD_SELECT_CONNECTIONS_DIALOG, IDD_SELECT_ORDER_DIALOG, IDD_SKIN_AUTO_ADAPT_DLG,
-        IDD_TASKBAR_COLOR_DIALOG, IDD_WIN11_TASKBAR_SETTING_DLG, IDOK,
+        IDC_DARK_MODE_DEFAULT_STYLE_COMBO, IDC_DARK_MODE_SKIN_COMBO, IDC_HORIZONTAL_OFFSET_STATIC,
+        IDC_ICON_PREVIEW, IDC_LIGHT_MODE_DEFAULT_STYLE_COMBO, IDC_LIGHT_MODE_SKIN_COMBO, IDC_LIST1,
+        IDC_MOVE_DOWN_BUTTON, IDC_MOVE_UP_BUTTON, IDC_PIXEL_STATIC, IDC_PIXEL_STATIC1,
+        IDC_PIXEL_STATIC2, IDC_RESTORE_DEFAULT_BUTTON, IDC_TASKBAR_WND_SNAP_CHECK,
+        IDC_VERTICAL_OFFSET_STATIC, IDC_WIDGET_WIDTH_STATIC, IDC_WIDTET_WIDTH_EDIT,
+        IDC_WINDOW_OFFSET_LEFT_EDIT, IDC_WINDOW_OFFSET_TOP_EDIT, IDCANCEL,
+        IDD_ATUO_ADAPT_SETTING_DIALOG, IDD_DISPLAY_TEXT_SETTINGS_DIALOG, IDD_ICON_SELECT_DIALOG,
+        IDD_MAIN_COLOR_DIALOG, IDD_SELECT_CONNECTIONS_DIALOG, IDD_SELECT_ORDER_DIALOG,
+        IDD_SKIN_AUTO_ADAPT_DLG, IDD_TASKBAR_COLOR_DIALOG, IDD_WIN11_TASKBAR_SETTING_DLG, IDOK,
     };
     use crate::ui::dialogs::helpers::{
-        combo_get_sel, combo_reset_and_fill, get_check, get_dlg_i32, init_rc_dialog, lv_add_row,
-        lv_clear, lv_init_columns, set_check, set_dlg_text,
+        COL_L2, COL_L3, COL_L4, combo_get_sel, combo_reset_and_fill, get_check, get_dlg_i32,
+        init_rc_dialog, lv_add_row, lv_clear, lv_init_columns, reposition_text_based_controls,
+        set_check, set_dlg_text,
     };
     use crate::win32::{
         current_module, is_system_light_theme, load_bitmap_resource, pick_color_dialog, to_wide,
@@ -86,6 +88,25 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
+                reposition_text_based_controls(
+                    hwnd,
+                    &[
+                        (COL_L4, IDC_VERTICAL_OFFSET_STATIC, 0),
+                        (COL_L3, IDC_WINDOW_OFFSET_TOP_EDIT, 0),
+                        (COL_L2, IDC_PIXEL_STATIC, 0),
+                        (COL_L4, IDC_HORIZONTAL_OFFSET_STATIC, 0),
+                        (COL_L3, IDC_WINDOW_OFFSET_LEFT_EDIT, 0),
+                        (COL_L2, IDC_PIXEL_STATIC1, 0),
+                    ],
+                );
+                reposition_text_based_controls(
+                    hwnd,
+                    &[
+                        (COL_L4, IDC_WIDGET_WIDTH_STATIC, 0),
+                        (COL_L3, IDC_WIDTET_WIDTH_EDIT, 0),
+                        (COL_L2, IDC_PIXEL_STATIC2, 0),
+                    ],
+                );
                 WIN11_STATE.with(|s| {
                     if let Some(cfg) = s.borrow().as_ref() {
                         set_check(hwnd, IDC_TASKBAR_WND_SNAP_CHECK, cfg.taskbar.tbar_wnd_snap);
@@ -197,10 +218,11 @@ mod win {
         match msg {
             WM_INITDIALOG => {
                 init_rc_dialog(hwnd);
-                let p1 = load_text("IDS_PRESET1");
-                let p2 = load_text("IDS_PRESET2");
-                let p3 = load_text("IDS_PRESET3");
-                let p4 = load_text("IDS_PRESET4");
+                let pw = load_text("IDS_PRESET");
+                let p1 = format!("{pw} 1");
+                let p2 = format!("{pw} 2");
+                let p3 = format!("{pw} 3");
+                let p4 = format!("{pw} 4");
                 let items = [p1.as_str(), p2.as_str(), p3.as_str(), p4.as_str()];
                 let (d, l, save) = ADAPT_STATE.with(|s| *s.borrow());
                 combo_reset_and_fill(hwnd, IDC_DARK_MODE_DEFAULT_STYLE_COMBO, &items, d);

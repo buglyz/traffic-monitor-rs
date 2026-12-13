@@ -422,7 +422,7 @@ mod win {
                             (&load_text("IDS_PLUGIN_NAME"), 110),
                             (&load_text("IDS_STATUS"), 70),
                             (&load_text("IDS_PLUGIN_API_VERSION"), 65),
-                            (&load_text("IDS_PLUGIN_AUTHOR"), 80),
+                            (&load_text("IDS_AUTHOR"), 80),
                         ],
                     );
                     lv_clear(lv);
