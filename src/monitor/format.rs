@@ -370,6 +370,7 @@ pub fn taskbar_sample_text(item: DisplayItem, tb: &TaskbarConfig, total_mem_byte
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monitor::system::SystemUsage;
 
     #[test]
     fn formats_speeds_and_samples() {
@@ -391,5 +392,47 @@ mod tests {
             "8888.8MB/s "
         );
         assert_eq!(taskbar_sample_text(DisplayItem::Cpu, &tb, 0), "100 %");
+    }
+
+    #[test]
+    fn formats_each_memory_display_mode_and_clamps_available_memory() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let mut cfg = AppConfig::default();
+        let mut snap = MonitorSnapshot {
+            system: SystemUsage {
+                cpu_percent: 0.0,
+                memory_percent: 42.0,
+                memory_used_bytes: 3 * GIB,
+                memory_total_bytes: 8 * GIB,
+            },
+            ..MonitorSnapshot::default()
+        };
+
+        cfg.taskbar.public.memory_display = MemoryDisplayMode::Percentage;
+        assert_eq!(
+            format_item_value_for(DisplayItem::Memory, &snap, &cfg, false),
+            "42 %"
+        );
+
+        cfg.taskbar.public.memory_display = MemoryDisplayMode::Used;
+        assert_eq!(
+            format_item_value_for(DisplayItem::Memory, &snap, &cfg, false),
+            "3.00 GB"
+        );
+        assert_eq!(
+            taskbar_sample_text(DisplayItem::Memory, &cfg.taskbar, 8 * GIB),
+            "8.00 GB"
+        );
+
+        cfg.taskbar.public.memory_display = MemoryDisplayMode::Available;
+        assert_eq!(
+            format_item_value_for(DisplayItem::Memory, &snap, &cfg, false),
+            "5.00 GB"
+        );
+        snap.system.memory_used_bytes = 9 * GIB;
+        assert_eq!(
+            format_item_value_for(DisplayItem::Memory, &snap, &cfg, false),
+            "0 B"
+        );
     }
 }

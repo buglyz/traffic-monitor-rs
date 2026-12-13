@@ -94,7 +94,7 @@ pub fn calculate_netspeed_percent(net_speed_bps: f64, max_bytes: u64) -> i32 {
     if speed >= max_bytes {
         100
     } else {
-        ((speed.saturating_mul(100)) / max_bytes).min(100) as i32
+        ((u128::from(speed) * 100) / u128::from(max_bytes)).min(100) as i32
     }
 }
 
@@ -318,5 +318,57 @@ pub fn calculate_taskbar_layout(
         window_width: window_width.max(16),
         window_height: window_height.max(16),
         items,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calculates_network_speed_percentage_without_overflow() {
+        assert_eq!(calculate_netspeed_percent(0.0, 100), 0);
+        assert_eq!(calculate_netspeed_percent(f64::NAN, 100), 0);
+        assert_eq!(calculate_netspeed_percent(f64::INFINITY, 100), 0);
+        assert_eq!(calculate_netspeed_percent(-1.0, 100), 0);
+        assert_eq!(calculate_netspeed_percent(25.0, 0), 0);
+        assert_eq!(calculate_netspeed_percent(49.0, 100), 49);
+        assert_eq!(calculate_netspeed_percent(101.0, 100), 100);
+        assert_eq!(
+            calculate_netspeed_percent(900_000_000_000_000_000.0, 1_000_000_000_000_000_000),
+            90
+        );
+    }
+
+    #[test]
+    fn usage_history_averages_each_five_samples_and_keeps_series_separate() {
+        let first = TaskbarItemKey::Builtin(DisplayItem::Cpu);
+        let second = TaskbarItemKey::Builtin(DisplayItem::GpuUsage);
+        let mut history = UsageHistoryBuffer::default();
+
+        for value in [5, 10, 15, 20, 25, 9] {
+            history.push_sample(first.clone(), value, 8);
+        }
+        history.push_sample(second.clone(), 70, 8);
+
+        let first_values = history
+            .history_for(&first)
+            .map(|values| values.iter().copied().collect::<Vec<_>>());
+        assert_eq!(first_values, Some(vec![9, 15]));
+        assert_eq!(
+            history.history_for(&second).map(|values| values[0]),
+            Some(70)
+        );
+    }
+
+    #[test]
+    fn usage_history_respects_minimum_capacity() {
+        let key = TaskbarItemKey::Builtin(DisplayItem::Cpu);
+        let mut history = UsageHistoryBuffer::default();
+        for value in 0..20 {
+            history.push_sample(key.clone(), value, 1);
+        }
+
+        assert_eq!(history.history_for(&key).map(VecDeque::len), Some(2));
     }
 }

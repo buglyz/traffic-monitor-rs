@@ -200,4 +200,34 @@ mod tests {
         assert_eq!(quarters[0].0, "2026-Q1");
         assert_eq!(quarters[0].1.total_bytes(), 3300);
     }
+
+    #[test]
+    fn week_grouping_uses_iso_week_year_at_year_boundaries() {
+        let mut hist = TrafficHistory::default();
+        hist.record_for_date("2025-12-31", 10, 0);
+        hist.record_for_date("2026-01-01", 20, 0);
+        hist.record_for_date("2026-01-04", 30, 0);
+        hist.record_for_date("2026-01-05", 40, 0);
+
+        let weeks = hist.grouped(HistoryViewType::Week, 10);
+
+        assert_eq!(weeks[0].0, "2026-W02");
+        assert_eq!(weeks[0].1.upload_bytes, 40);
+        assert_eq!(weeks[1].0, "2026-W01");
+        assert_eq!(weeks[1].1.upload_bytes, 60);
+        assert!(hist.grouped(HistoryViewType::Week, 0).is_empty());
+    }
+
+    #[test]
+    fn traffic_counters_saturate_instead_of_wrapping() {
+        let mut hist = TrafficHistory::default();
+        hist.record_for_date("2026-01-01", u64::MAX, u64::MAX);
+        hist.record_for_date("2026-01-01", 1, 1);
+
+        let summary = hist.summary_for("2026-01-01", "2026-01-", "2026-");
+        assert_eq!(summary.today.upload_bytes, u64::MAX);
+        assert_eq!(summary.today.download_bytes, u64::MAX);
+        assert_eq!(summary.today.total_bytes(), u64::MAX);
+        assert_eq!(summary.all_time.total_bytes(), u64::MAX);
+    }
 }

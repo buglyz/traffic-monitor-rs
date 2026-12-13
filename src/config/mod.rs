@@ -785,4 +785,42 @@ mod tests {
         let serialized = toml::to_string(&cfg);
         assert!(serialized.is_ok());
     }
+
+    #[test]
+    fn sanitize_clamps_settings_and_repairs_duplicate_item_order() {
+        let mut cfg = AppConfig::default();
+        cfg.general.refresh_interval_ms = 1;
+        cfg.floating.transparency_percent = 101;
+        cfg.taskbar.item_space = -1;
+        cfg.taskbar.vertical_margin = -99;
+        cfg.taskbar.window_offset_top = 99;
+        cfg.taskbar.window_offset_left = -900;
+        cfg.taskbar.digits_number = 9;
+        cfg.taskbar.dark_default_style = usize::MAX;
+        cfg.taskbar.light_default_style = 99;
+        cfg.taskbar.item_order = vec![5, 5, DisplayItem::ALL.len(), 1];
+
+        cfg.sanitize();
+
+        assert_eq!(cfg.general.refresh_interval_ms, 200);
+        assert_eq!(cfg.floating.transparency_percent, 100);
+        assert_eq!(cfg.taskbar.item_space, 0);
+        assert_eq!(cfg.taskbar.vertical_margin, -10);
+        assert_eq!(cfg.taskbar.window_offset_top, 20);
+        assert_eq!(cfg.taskbar.window_offset_left, -800);
+        assert_eq!(cfg.taskbar.digits_number, 7);
+        assert_eq!(cfg.taskbar.dark_default_style, TASKBAR_DEFAULT_STYLE_NUM - 1);
+        assert_eq!(cfg.taskbar.light_default_style, TASKBAR_DEFAULT_STYLE_NUM - 1);
+        assert_eq!(&cfg.taskbar.item_order[..2], &[5, 1]);
+        assert_eq!(cfg.taskbar.item_order.len(), DisplayItem::ALL.len());
+        assert_eq!(
+            cfg.taskbar
+                .item_order
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>()
+                .len(),
+            DisplayItem::ALL.len()
+        );
+    }
 }

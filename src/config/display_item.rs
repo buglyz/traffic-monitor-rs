@@ -191,3 +191,23 @@ pub const HI_CPU: u32 = 1 << 0;
 pub const HI_GPU: u32 = 1 << 1;
 pub const HI_HDD: u32 = 1 << 2;
 pub const HI_MBD: u32 = 1 << 3;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_item_indices_and_xml_names_are_stable() {
+        for (index, item) in DisplayItem::ALL.iter().copied().enumerate() {
+            assert_eq!(DisplayItem::from_index(index), Some(item));
+            assert_eq!(
+                DisplayItem::from_xml_node_name(item.xml_node_name()),
+                Some(item)
+            );
+            assert_eq!(item.bit_mask(), 1 << index);
+        }
+
+        assert_eq!(DisplayItem::from_index(DisplayItem::ALL.len()), None);
+        assert_eq!(DisplayItem::from_xml_node_name("unknown"), None);
+    }
+}

@@ -554,3 +554,39 @@ fn unquote_skin_str(raw: &str) -> String {
         s.to_owned()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::colorref;
+
+    #[test]
+    fn parses_ini_skin_values_case_insensitively_and_clamps_font_size() {
+        let raw = "\u{feff}[SKIN]\nSkin_Author=\"测试作者\"\nFont_Name=\"Arial\"\nFont_Size=999\nFont_Style=3\nText_Color=#112233, 16711680,invalid\nUp_String=\"↑ 上行\"\n[LAYOUT]\nWidth_L=300\nShow_Up_L=FALSE\nUp_Align_L=2\n";
+
+        let (info, layout, preview) = parse_ini_skin(raw);
+        let upload = layout.layout_l.items.get(&DisplayItem::Upload);
+
+        assert_eq!(info.skin_author, "测试作者");
+        assert_eq!(
+            info.font_info.as_ref().map(|font| font.name.as_str()),
+            Some("Arial")
+        );
+        assert_eq!(info.font_info.as_ref().map(|font| font.size), Some(72));
+        assert_eq!(info.font_info.as_ref().map(|font| font.bold), Some(true));
+        assert_eq!(info.font_info.as_ref().map(|font| font.italic), Some(true));
+        assert_eq!(
+            info.text_colors,
+            vec![colorref(0x11, 0x22, 0x33), 16_711_680]
+        );
+        assert_eq!(
+            info.display_text.get("up_string").map(String::as_str),
+            Some("↑ 上行")
+        );
+        assert_eq!(layout.layout_l.width, 300);
+        assert_eq!(upload.map(|item| item.show), Some(false));
+        assert_eq!(upload.map(|item| item.align), Some(SkinAlignment::Center));
+        assert_eq!(preview.width, 238);
+        assert_eq!(preview.height, 105);
+    }
+}
