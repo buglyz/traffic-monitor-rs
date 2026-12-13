@@ -67,8 +67,7 @@ fn temperature_requirements(config: &AppConfig) -> (bool, bool) {
         || ((hw & HI_HDD) != 0
             && (item_displayed(config, DisplayItem::HddTemp) || n.hdd_temp_tip_enable))
         || ((hw & HI_MBD) != 0
-            && (item_displayed(config, DisplayItem::MainBoardTemp)
-                || n.mainboard_temp_tip_enable));
+            && (item_displayed(config, DisplayItem::MainBoardTemp) || n.mainboard_temp_tip_enable));
     let need_nvml = (hw & HI_GPU) != 0
         && (item_displayed(config, DisplayItem::GpuTemp)
             || item_displayed(config, DisplayItem::GpuUsage)
