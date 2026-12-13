@@ -315,7 +315,16 @@ mod win {
                 };
                 let value = format_item_value_for(di, snap, cfg, true);
                 let color = cfg.floating.text_color_for(di);
-                surface.draw_skin_text(self.font, &label, &value, rect, color, item_lay.align);
+                surface.draw_skin_text(
+                    &cfg.floating.public.font,
+                    dpi,
+                    self.font,
+                    &label,
+                    &value,
+                    rect,
+                    color,
+                    item_lay.align,
+                );
             }
 
             // Plugin items mapped in skin.xml <plugin_map>
@@ -376,7 +385,16 @@ mod win {
                             .plugin_label_for(plugin_id, &entry.label_text())
                     };
                     let value = entry.value_text();
-                    surface.draw_skin_text(self.font, &label, &value, rect, color, item_lay.align);
+                    surface.draw_skin_text(
+                    &cfg.floating.public.font,
+                    dpi,
+                    self.font,
+                    &label,
+                    &value,
+                    rect,
+                    color,
+                    item_lay.align,
+                );
                 }
             }
 

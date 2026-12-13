@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Gdi::HFONT;
 use crate::config::{AppConfig, DisplayItem};
 use crate::monitor::format::taskbar_sample_text;
 use crate::plugin::PluginManager;
-use crate::ui::render::measure_text_width;
+use crate::ui::render::measure_text_width_for_font;
 use crate::win32::scale_dpi;
 
 /// Upstream `#define TASKBAR_GRAPH_STEP 5`.
@@ -120,8 +120,8 @@ pub fn calculate_taskbar_layout(
         let sample = taskbar_sample_text(di, tb, total_mem_bytes);
         items.push(MeasuredTaskbarItem {
             key: TaskbarItemKey::Builtin(di),
-            label_width: measure_text_width(font, &label),
-            value_width: measure_text_width(font, &sample),
+            label_width: measure_text_width_for_font(&tb.public.font, dpi, font, &label),
+            value_width: measure_text_width_for_font(&tb.public.font, dpi, font, &sample),
             is_double_line: false,
             rect: RECT::default(),
         });
@@ -144,8 +144,8 @@ pub fn calculate_taskbar_layout(
                 .plugin_label_for(&entry.item_id, &entry.label_text());
             let sample = entry.sample_text();
             (
-                measure_text_width(font, &label),
-                measure_text_width(font, &sample),
+                measure_text_width_for_font(&tb.public.font, dpi, font, &label),
+                measure_text_width_for_font(&tb.public.font, dpi, font, &sample),
             )
         };
         items.push(MeasuredTaskbarItem {
@@ -161,8 +161,18 @@ pub fn calculate_taskbar_layout(
         let di = DisplayItem::Upload;
         items.push(MeasuredTaskbarItem {
             key: TaskbarItemKey::Builtin(di),
-            label_width: measure_text_width(font, &tb.public.label_for(di, false)),
-            value_width: measure_text_width(font, &taskbar_sample_text(di, tb, total_mem_bytes)),
+            label_width: measure_text_width_for_font(
+                &tb.public.font,
+                dpi,
+                font,
+                &tb.public.label_for(di, false),
+            ),
+            value_width: measure_text_width_for_font(
+                &tb.public.font,
+                dpi,
+                font,
+                &taskbar_sample_text(di, tb, total_mem_bytes),
+            ),
             is_double_line: false,
             rect: RECT::default(),
         });

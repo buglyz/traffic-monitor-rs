@@ -8,7 +8,6 @@ mod win {
 
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER,
         HBRUSH, HFONT, ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::UI::Controls::{
@@ -34,6 +33,7 @@ mod win {
         MF_TASKBAR_WND, MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
     };
     use crate::plugin::drawer::GdiPluginDrawer;
+    use crate::ui::d2d_text::TextHAlign;
     use crate::ui::render::{LayeredSurface, create_font_from_info, delete_font};
     use crate::ui::taskbar_layout::{
         MeasuredTaskbarItem, TaskbarItemKey, TaskbarLayoutResult, UsageHistoryBuffer,
@@ -403,6 +403,7 @@ mod win {
                         draw_builtin_item(
                             surface,
                             self.font,
+                            dpi,
                             *di,
                             item,
                             cfg,
@@ -415,6 +416,7 @@ mod win {
                         draw_plugin_item(
                             surface,
                             self.font,
+                            dpi,
                             pid,
                             item,
                             cfg,
@@ -675,6 +677,7 @@ mod win {
     fn draw_builtin_item(
         surface: &mut LayeredSurface,
         font: HFONT,
+        dpi: i32,
         di: DisplayItem,
         measured: &MeasuredTaskbarItem,
         cfg: &AppConfig,
@@ -695,32 +698,48 @@ mod win {
         let (rect_label, rect_value) =
             split_label_value_rects(rect, measured.label_width, measured.is_double_line);
 
-        let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
         if measured.label_width > 0 {
             let label = cfg.taskbar.public.label_for(di, false);
             let l_align = if measured.is_double_line {
-                DT_CENTER
+                TextHAlign::Center
             } else {
-                DT_LEFT
+                TextHAlign::Left
             };
-            surface.draw_text_alpha(font, &label, rect_label, colors.label, base | l_align);
+            surface.draw_text_crisp(
+                &cfg.taskbar.public.font,
+                dpi,
+                font,
+                &label,
+                rect_label,
+                colors.label,
+                l_align,
+            );
         }
 
         let val_text = format_item_value_for(di, snap, cfg, false);
         let v_align = if measured.is_double_line {
-            DT_CENTER
+            TextHAlign::Center
         } else if cfg.taskbar.value_right_align {
-            DT_RIGHT
+            TextHAlign::Right
         } else {
-            DT_LEFT
+            TextHAlign::Left
         };
-        surface.draw_text_alpha(font, &val_text, rect_value, colors.value, base | v_align);
+        surface.draw_text_crisp(
+            &cfg.taskbar.public.font,
+            dpi,
+            font,
+            &val_text,
+            rect_value,
+            colors.value,
+            v_align,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
     fn draw_plugin_item(
         surface: &mut LayeredSurface,
         font: HFONT,
+        dpi: i32,
         pid: &str,
         measured: &MeasuredTaskbarItem,
         cfg: &AppConfig,
@@ -769,32 +788,41 @@ mod win {
         } else {
             let (rect_label, rect_value) =
                 split_label_value_rects(rect, measured.label_width, measured.is_double_line);
-            let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
             if measured.label_width > 0 {
                 let label = cfg
                     .taskbar
                     .public
                     .plugin_label_for(pid, &entry.label_text());
                 let l_align = if measured.is_double_line {
-                    DT_CENTER
+                    TextHAlign::Center
                 } else {
-                    DT_LEFT
+                    TextHAlign::Left
                 };
-                surface.draw_text_alpha(font, &label, rect_label, colors.label, base | l_align);
+                surface.draw_text_crisp(
+                    &cfg.taskbar.public.font,
+                    dpi,
+                    font,
+                    &label,
+                    rect_label,
+                    colors.label,
+                    l_align,
+                );
             }
             let v_align = if measured.is_double_line {
-                DT_CENTER
+                TextHAlign::Center
             } else if cfg.taskbar.value_right_align {
-                DT_RIGHT
+                TextHAlign::Right
             } else {
-                DT_LEFT
+                TextHAlign::Left
             };
-            surface.draw_text_alpha(
+            surface.draw_text_crisp(
+                &cfg.taskbar.public.font,
+                dpi,
                 font,
                 &entry.value_text(),
                 rect_value,
                 colors.value,
-                base | v_align,
+                v_align,
             );
         }
     }

@@ -21,6 +21,7 @@ mod gdi {
 
     use crate::config::FontInfo;
     use crate::skin::{LoadedSkinImage, SkinAlignment};
+    use crate::ui::d2d_text::{TextHAlign, draw_text_dwrite, measure_text_width_dwrite};
     use crate::win32::to_wide;
 
     /// Off-screen opaque GDI surface for standard controls and previews.
@@ -401,10 +402,48 @@ mod gdi {
             }
         }
 
-        /// Direct port of `CSkinFile::DrawSkinText` (LEFT / RIGHT / CENTER / SIDE).
+        /// Render crisp text using Direct2D + DirectWrite grayscale antialiasing (exact upstream
+        /// TaskBarDlgDrawCommon rendering engine), falling back to GDI alpha mask if D2D fails.
+        #[allow(clippy::too_many_arguments)]
+        pub fn draw_text_crisp(
+            &mut self,
+            font_info: &FontInfo,
+            dpi: i32,
+            fallback_font: HFONT,
+            text: &str,
+            rect: RECT,
+            colorref: u32,
+            align: TextHAlign,
+        ) {
+            if draw_text_dwrite(
+                self.mem_dc,
+                self.width,
+                self.height,
+                font_info,
+                dpi,
+                text,
+                rect,
+                colorref,
+                align,
+            ) {
+                return;
+            }
+            let h_flag = match align {
+                TextHAlign::Left => DT_LEFT,
+                TextHAlign::Center => DT_CENTER,
+                TextHAlign::Right => DT_RIGHT,
+            };
+            let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | h_flag;
+            self.draw_text_alpha(fallback_font, text, rect, colorref, flags);
+        }
+
+        /// Direct port of `CSkinFile::DrawSkinText` (LEFT / RIGHT / CENTER / SIDE) using DirectWrite.
+        #[allow(clippy::too_many_arguments)]
         pub fn draw_skin_text(
             &mut self,
-            font: HFONT,
+            font_info: &FontInfo,
+            dpi: i32,
+            fallback_font: HFONT,
             label: &str,
             value: &str,
             rect: RECT,
@@ -412,21 +451,44 @@ mod gdi {
             align: SkinAlignment,
         ) {
             let full = format!("{label}{value}");
-            let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
             let rect_w = rect.right - rect.left;
             if align == SkinAlignment::Side
                 && !label.is_empty()
-                && measure_text_width(font, &full) < rect_w
+                && measure_text_width_for_font(font_info, dpi, fallback_font, &full) < rect_w
             {
-                self.draw_text_alpha(font, label, rect, colorref, base | DT_LEFT);
-                self.draw_text_alpha(font, value, rect, colorref, base | DT_RIGHT);
+                self.draw_text_crisp(
+                    font_info,
+                    dpi,
+                    fallback_font,
+                    label,
+                    rect,
+                    colorref,
+                    TextHAlign::Left,
+                );
+                self.draw_text_crisp(
+                    font_info,
+                    dpi,
+                    fallback_font,
+                    value,
+                    rect,
+                    colorref,
+                    TextHAlign::Right,
+                );
             } else {
-                let h_flag = match align {
-                    SkinAlignment::Right => DT_RIGHT,
-                    SkinAlignment::Center => DT_CENTER,
-                    SkinAlignment::Left | SkinAlignment::Side => DT_LEFT,
+                let h_align = match align {
+                    SkinAlignment::Right => TextHAlign::Right,
+                    SkinAlignment::Center => TextHAlign::Center,
+                    SkinAlignment::Left | SkinAlignment::Side => TextHAlign::Left,
                 };
-                self.draw_text_alpha(font, &full, rect, colorref, base | h_flag);
+                self.draw_text_crisp(
+                    font_info,
+                    dpi,
+                    fallback_font,
+                    &full,
+                    rect,
+                    colorref,
+                    h_align,
+                );
             }
         }
 
@@ -526,7 +588,18 @@ mod gdi {
         }
     }
 
-    /// Measure exact text pixel width using `GetTextExtentPoint32W` (matches `m_pDC->GetTextExtent`).
+    /// Measure text width via DirectWrite (matching `draw_text_crisp`), falling back to GDI.
+    pub fn measure_text_width_for_font(
+        font_info: &FontInfo,
+        dpi: i32,
+        fallback_font: HFONT,
+        text: &str,
+    ) -> i32 {
+        measure_text_width_dwrite(font_info, dpi, text)
+            .unwrap_or_else(|| measure_text_width(fallback_font, text))
+    }
+
+    /// Measure exact text pixel width using `GetTextExtentPoint32W` (GDI fallback).
     pub fn measure_text_width(font: HFONT, text: &str) -> i32 {
         if text.is_empty() {
             return 0;
@@ -752,5 +825,5 @@ mod gdi {
 #[cfg(windows)]
 pub use gdi::{
     LayeredSurface, create_font_from_info, delete_font, draw_dc_rect_border, draw_dc_text,
-    draw_image_on_dc, fill_dc_rect, measure_text_width,
+    draw_image_on_dc, fill_dc_rect, measure_text_width_for_font,
 };

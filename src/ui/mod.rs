@@ -1,3 +1,4 @@
+pub mod d2d_text;
 pub mod dialogs;
 pub mod floating_wnd;
 pub mod render;
