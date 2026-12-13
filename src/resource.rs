@@ -6,6 +6,7 @@ pub const IDCANCEL: u16 = 2;
 pub const IDC_STATIC: i32 = -1;
 pub const ID_APP_ABOUT: u16 = 0xE140;
 pub const ID_APP_EXIT: u16 = 0xE141;
+pub const ID_HELP: u16 = 0xE146;
 
 pub const IDD_TRAFFICMONITOR_DIALOG: u16 = 102;
 pub const IDR_MAINFRAME: u16 = 128;

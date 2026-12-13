@@ -33,6 +33,7 @@ mod win {
     use crate::plugin::abi::{
         MF_TASKBAR_WND, MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
     };
+    use crate::plugin::drawer::GdiPluginDrawer;
     use crate::ui::render::{LayeredSurface, create_font_from_info, delete_font};
     use crate::ui::taskbar_layout::{
         MeasuredTaskbarItem, TaskbarItemKey, TaskbarLayoutResult, UsageHistoryBuffer,
@@ -744,12 +745,21 @@ mod win {
             let dc = surface.dc();
             let w = rect.right - rect.left;
             let h = rect.bottom - rect.top;
-            // SAFETY: Invoking plugin `DrawItem` onto memory DC with active font and color.
+            let mut drawer = GdiPluginDrawer::new(dc, font);
+            // SAFETY: Invoking plugin `DrawItem`/`DrawItemEx` onto memory DC with active font and color.
             unsafe {
                 let old = SelectObject(dc, font);
                 SetBkMode(dc, TRANSPARENT);
                 SetTextColor(dc, COLORREF(colors.value));
-                entry.draw_custom(dc.0, rect.left, rect.top, w, h, dark_mode);
+                entry.draw_custom(
+                    dc.0,
+                    Some(drawer.as_raw_ptr()),
+                    rect.left,
+                    rect.top,
+                    w,
+                    h,
+                    dark_mode,
+                );
                 SelectObject(dc, old);
             }
             surface.restore_opaque_alpha_in_rect(rect.left, rect.top, w, h);

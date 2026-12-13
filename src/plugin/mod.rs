@@ -630,7 +630,11 @@ impl PluginManager {
     }
 
     pub fn plugin_index_by_item_id(&self, item_id: &str) -> Option<usize> {
-        self.find_item_by_id(item_id).map(|it| it.plugin_index)
+        self.plugins
+            .iter()
+            .enumerate()
+            .find(|(_, p)| p.items.iter().any(|it| it.item_id == item_id))
+            .map(|(idx, _)| idx)
     }
 
     #[cfg(windows)]

@@ -4,7 +4,7 @@ pub mod loader;
 
 use std::collections::BTreeMap;
 
-pub use loader::{list_available_skins, load_embedded_default_skin, load_skin_by_name};
+pub use loader::{list_available_skins, load_skin_by_name};
 
 use crate::config::{DisplayItem, FloatingConfig, FontInfo, colorref};
 use crate::win32::scale_dpi;
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn loads_embedded_official_default_skin() {
-        let skin = load_embedded_default_skin();
+        let skin = loader::load_embedded_default_skin();
         assert_eq!(skin.name, "0默认皮肤");
         assert!(skin.is_png);
         assert!(skin.background_s.is_some());

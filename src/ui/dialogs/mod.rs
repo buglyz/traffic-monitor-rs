@@ -7,22 +7,22 @@ pub mod sub_dialogs;
 pub mod taskbar_settings;
 
 #[cfg(windows)]
+#[allow(dead_code)]
 pub mod helpers {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         CreateSolidBrush, DeleteObject, HBRUSH, InvalidateRect,
     };
     use windows::Win32::UI::Controls::{
-        LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
-        LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETITEMTEXTW, LVS_EX_FULLROWSELECT,
-        LVS_EX_GRIDLINES, LVM_SETEXTENDEDLISTVIEWSTYLE,
+        LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCOLUMNW, LVIF_TEXT, LVITEMW,
+        LVM_DELETEALLITEMS, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETEXTENDEDLISTVIEWSTYLE,
+        LVM_SETITEMTEXTW, LVS_EX_FULLROWSELECT, LVS_EX_GRIDLINES, SetScrollInfo,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL,
-        GetClientRect, GetDlgItem, GetWindowTextW, ICON_BIG, ICON_SMALL, SB_LINEUP, SB_LINEDOWN,
-        SB_PAGEUP, SB_PAGEDOWN, SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SCROLLINFO,
-        SIF_ALL, SIF_POS, SendDlgItemMessageW, SendMessageW, SetScrollInfo, SetWindowTextW,
-        ScrollWindow, WM_SETICON,
+        GetClientRect, GetDlgItem, GetWindowTextW, ICON_BIG, ICON_SMALL, SB_LINEDOWN, SB_LINEUP,
+        SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SCROLLINFO, SIF_ALL,
+        SIF_POS, ScrollWindow, SendDlgItemMessageW, SendMessageW, SetWindowTextW, WM_SETICON,
     };
     use windows::core::PWSTR;
 
@@ -89,7 +89,7 @@ pub mod helpers {
     }
 
     pub fn enable_dlg_item(dlg: HWND, id: u16, enable: bool) {
-        if let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) {
+        if let Ok(ctrl) = unsafe { GetDlgItem(dlg, i32::from(id)) } {
             // SAFETY: Enabling or disabling a child control.
             let _ = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(ctrl, enable) };
         }
@@ -269,16 +269,15 @@ pub mod helpers {
         }
     }
 
-    /// Make a static color-swatch control clickable (`SS_NOTIFY`).
+    /// Make a static color-swatch control clickable (`SS_NOTIFY = 0x0100`).
     pub fn make_static_clickable(dlg: HWND, id: u16) {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            GWL_STYLE, GetWindowLongW, SS_NOTIFY, SetWindowLongW,
-        };
-        if let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) {
+        use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongW, SetWindowLongW};
+        const SS_NOTIFY: u32 = 0x0100;
+        if let Ok(ctrl) = unsafe { GetDlgItem(dlg, i32::from(id)) } {
             // SAFETY: Adding SS_NOTIFY so clicking the color box sends STN_CLICKED via WM_COMMAND.
             unsafe {
                 let st = GetWindowLongW(ctrl, GWL_STYLE) as u32;
-                SetWindowLongW(ctrl, GWL_STYLE, (st | SS_NOTIFY.0) as i32);
+                SetWindowLongW(ctrl, GWL_STYLE, (st | SS_NOTIFY) as i32);
             }
         }
     }
@@ -295,7 +294,7 @@ pub mod helpers {
     }
 
     pub fn invalidate_dlg_item(dlg: HWND, id: u16) {
-        if let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) {
+        if let Ok(ctrl) = unsafe { GetDlgItem(dlg, i32::from(id)) } {
             // SAFETY: Repainting updated color swatch control.
             let _ = unsafe { InvalidateRect(ctrl, None, true) };
         }
@@ -309,8 +308,4 @@ pub use options::show_options_dialog;
 #[cfg(windows)]
 pub use skin_plugin::{show_plugin_manager_dialog, show_skin_dialog};
 #[cfg(windows)]
-pub use sub_dialogs::{
-    show_auto_adapt_settings_dialog, show_display_text_dialog, show_icon_select_dialog,
-    show_main_color_dialog, show_select_connections_dialog, show_set_item_order_dialog,
-    show_skin_auto_adapt_dialog, show_taskbar_color_dialog, show_win11_taskbar_dialog,
-};
+pub use sub_dialogs::{show_icon_select_dialog, show_set_item_order_dialog};

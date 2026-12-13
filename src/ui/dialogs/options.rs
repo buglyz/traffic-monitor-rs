@@ -119,7 +119,7 @@ mod win {
 
         let result = DRAFT.with(|cell| cell.borrow_mut().take());
         if let Some(draft) = result
-            && (ret == isize::from(IDOK) || draft.applied)
+            && (ret == IDOK as isize || draft.applied)
         {
             *cfg = draft.cfg;
             cfg.sanitize();
@@ -285,11 +285,11 @@ mod win {
                     IDOK => {
                         collect_all_tabs();
                         with_draft_mut(|d| d.applied = true);
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                        let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                         1
                     }
                     IDCANCEL => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                        let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                         1
                     }
                     _ => 0,

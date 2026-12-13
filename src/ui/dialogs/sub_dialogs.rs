@@ -14,17 +14,16 @@ mod win {
 
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        CreateSolidBrush, DeleteObject, FillRect, InvalidateRect, SetBkMode, SetTextColor,
-        TRANSPARENT,
+        CreateSolidBrush, DFC_BUTTON, DFCS_BUTTONCHECK, DFCS_CHECKED, DeleteObject,
+        DrawFrameControl, FillRect, InvalidateRect, SetBkMode, SetTextColor, TRANSPARENT,
     };
     use windows::Win32::UI::Controls::{
         DRAWITEMSTRUCT, LVM_GETNEXTITEM, LVNI_SELECTED, NMHDR, NM_DBLCLK,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CBN_SELCHANGE, DFCS_BUTTONCHECK, DFCS_CHECKED, DFC_BUTTON, DialogBoxParamW, DrawFrameControl,
-        EndDialog, GetDlgItem, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL,
-        LBN_DBLCLK, SendDlgItemMessageW, SendMessageW, STM_SETIMAGE, WM_COMMAND, WM_DRAWITEM,
-        WM_INITDIALOG, WM_NOTIFY,
+        CBN_SELCHANGE, DialogBoxParamW, EndDialog, GetDlgItem, LB_ADDSTRING, LB_GETCURSEL,
+        LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK, SendDlgItemMessageW, SendMessageW, STM_SETIMAGE,
+        WM_COMMAND, WM_DRAWITEM, WM_INITDIALOG, WM_NOTIFY,
     };
     use windows::core::PCWSTR;
 
@@ -67,7 +66,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             if let Some(updated) = WIN11_STATE.with(|s| s.borrow_mut().take()) {
                 *cfg = updated;
             }
@@ -142,11 +141,11 @@ mod win {
                             }
                         });
                         // SAFETY: Closing modal dialog.
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                        let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                         1
                     }
                     IDCANCEL => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                        let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                         1
                     }
                     _ => 0,
@@ -178,7 +177,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             let (d, l, save) = ADAPT_STATE.with(|s| *s.borrow());
             cfg.taskbar.dark_default_style = d;
             cfg.taskbar.light_default_style = l;
@@ -216,10 +215,10 @@ mod win {
                     let l = combo_get_sel(hwnd, IDC_LIGHT_MODE_DEFAULT_STYLE_COMBO).min(3);
                     let save = get_check(hwnd, IDC_AUTO_SAVE_TO_PRESET_CHECK);
                     ADAPT_STATE.with(|s| *s.borrow_mut() = (d, l, save));
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                     return 1;
                 } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                     return 1;
                 }
                 0
@@ -252,7 +251,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             SKIN_ADAPT_STATE.with(|s| {
                 let g = s.borrow();
                 *dark_skin = g.1.clone();
@@ -297,10 +296,10 @@ mod win {
                             g.2 = l;
                         }
                     });
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                     return 1;
                 } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                     return 1;
                 }
                 0
@@ -330,7 +329,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             let (sel, adapt) = ICON_SEL_STATE.with(|s| *s.borrow());
             cfg.general.notify_icon_selected = sel;
             cfg.general.notify_icon_auto_adapt = adapt;
@@ -388,10 +387,10 @@ mod win {
                     let sel = combo_get_sel(hwnd, IDC_COMBO1).min(4) as u8;
                     let adapt = get_check(hwnd, IDC_AUTO_ADAPT_CHECK);
                     ICON_SEL_STATE.with(|s| *s.borrow_mut() = (sel, adapt));
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                     return 1;
                 } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                     return 1;
                 }
                 0
@@ -448,7 +447,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             ORDER_STATE.with(|s| {
                 let list = s.borrow();
                 let mut new_order = Vec::new();
@@ -579,11 +578,11 @@ mod win {
                         1
                     }
                     IDOK => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                        let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                         1
                     }
                     IDCANCEL => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                        let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                         1
                     }
                     _ => 0,
@@ -617,7 +616,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             hidden_set.clear();
             CONN_HIDE_STATE.with(|s| {
                 for (name, shown) in s.borrow().iter() {
@@ -689,10 +688,10 @@ mod win {
                     return 1;
                 }
                 if id == IDOK {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                     return 1;
                 } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                     return 1;
                 }
                 0
@@ -718,7 +717,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             MAIN_COLORS_STATE.with(|s| *colors = s.borrow().clone());
             true
         } else {
@@ -765,10 +764,10 @@ mod win {
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 if id == IDOK {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                     return 1;
                 } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                     return 1;
                 }
                 0
@@ -803,7 +802,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             TB_COLORS_STATE.with(|s| *colors = s.borrow().clone());
             true
         } else {
@@ -862,10 +861,10 @@ mod win {
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 if id == IDOK {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                     return 1;
                 } else if id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                    let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                     return 1;
                 }
                 0
@@ -922,7 +921,7 @@ mod win {
                 LPARAM(0),
             )
         };
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             DISP_TEXT_STATE.with(|s| *disp_str = s.borrow().1.clone());
             true
         } else {
@@ -956,11 +955,11 @@ mod win {
                         1
                     }
                     IDOK => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                        let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                         1
                     }
                     IDCANCEL => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                        let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                         1
                     }
                     _ => 0,

@@ -3,9 +3,8 @@ pub mod resources;
 
 #[cfg(windows)]
 pub use resources::{
-    copy_text_to_clipboard, current_module, load_app_icon, load_bitmap_resource,
-    load_icon_resource, load_notify_icon, open_url_or_file, pick_color_dialog, pick_font_dialog,
-    set_menu_item_hicon, set_menu_item_icon,
+    current_module, load_app_icon, load_bitmap_resource, load_notify_icon, open_url_or_file,
+    pick_color_dialog, pick_font_dialog, set_menu_item_hicon, set_menu_item_icon,
 };
 
 #[cfg(windows)]

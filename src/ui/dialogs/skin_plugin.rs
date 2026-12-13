@@ -90,7 +90,7 @@ mod win {
         };
 
         let st = SKIN_STATE.with(|s| s.borrow_mut().take())?;
-        if ret == isize::from(IDOK) {
+        if ret == IDOK as isize {
             cfg.floating.skin_auto_adapt = st.auto_adapt;
             cfg.floating.skin_name_dark_mode = st.dark_skin;
             cfg.floating.skin_name_light_mode = st.light_skin;
@@ -221,11 +221,11 @@ mod win {
                         1
                     }
                     IDOK => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                        let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                         1
                     }
                     IDCANCEL => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                        let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                         1
                     }
                     _ => 0,
@@ -503,7 +503,7 @@ mod win {
                         1
                     }
                     IDCANCEL | IDOK => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDCANCEL)) };
+                        let _ = unsafe { EndDialog(hwnd, IDCANCEL as isize) };
                         1
                     }
                     _ => 0,

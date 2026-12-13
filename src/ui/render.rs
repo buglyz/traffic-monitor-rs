@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 //! Core Win32 layered & GDI rendering primitives for floating window, taskbar window, and skin preview.
 
 #[cfg(windows)]
@@ -734,6 +736,6 @@ mod gdi {
 
 #[cfg(windows)]
 pub use gdi::{
-    DoubleBuffer, LayeredSurface, create_font_from_info, delete_font, draw_dc_rect_border,
-    draw_dc_text, draw_image_on_dc, fill_dc_rect, measure_text_width,
+    LayeredSurface, create_font_from_info, delete_font, draw_dc_rect_border, draw_dc_text,
+    draw_image_on_dc, fill_dc_rect, measure_text_width,
 };

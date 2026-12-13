@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 //! Win32 resource loaders (icons, bitmaps, menu icons) and common dialogs (`ChooseColorW`, `ChooseFontW`).
 
 use std::ffi::c_void;

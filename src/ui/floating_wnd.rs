@@ -31,8 +31,11 @@ mod win {
     use crate::monitor::format::{format_bytes, format_item_value_for};
     use crate::plugin::PluginManager;
     use crate::plugin::abi::{
-        MF_MAIN_WND, MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
+        MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
     };
+    use crate::plugin::drawer::GdiPluginDrawer;
+
+    const MF_MAIN_WND: i32 = 0;
     use crate::skin::SkinFile;
     use crate::ui::render::{LayeredSurface, create_font_from_info, delete_font};
     use crate::win32::{current_module, get_window_dpi, scale_dpi, to_wide};
@@ -332,12 +335,21 @@ mod win {
                     let b = ((color >> 16) & 0xFF) as i32;
                     let dark_mode = (r + g + b) / 2 >= 128;
                     let dc = surface.dc();
-                    // SAFETY: Selecting font and colors before invoking plugin's `DrawItem`.
+                    let mut drawer = GdiPluginDrawer::new(dc, self.font);
+                    // SAFETY: Selecting font and colors before invoking plugin's `DrawItem`/`DrawItemEx`.
                     unsafe {
                         let old = SelectObject(dc, self.font);
                         SetBkMode(dc, TRANSPARENT);
                         SetTextColor(dc, COLORREF(color));
-                        entry.draw_custom(dc.0, x, y, iw, text_h, dark_mode);
+                        entry.draw_custom(
+                            dc.0,
+                            Some(drawer.as_raw_ptr()),
+                            x,
+                            y,
+                            iw,
+                            text_h,
+                            dark_mode,
+                        );
                         SelectObject(dc, old);
                     }
                     surface.restore_opaque_alpha_in_rect(x, y, iw, text_h);

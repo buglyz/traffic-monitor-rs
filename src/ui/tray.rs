@@ -10,10 +10,9 @@ mod win {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CheckMenuItem, CheckMenuRadioItem, CreatePopupMenu, DestroyMenu,
-        EnableMenuItem, GetCursorPos, GetSubMenu, HICON, HMENU, MF_BYCOMMAND, MF_BYPOSITION,
-        MF_CHECKED, MF_DISABLED, MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
-        MF_UNCHECKED, SetForegroundWindow, SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RIGHTBUTTON,
-        TrackPopupMenu,
+        EnableMenuItem, GetCursorPos, GetSubMenu, HICON, HMENU, MF_BYCOMMAND, MF_CHECKED,
+        MF_DISABLED, MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
+        SetForegroundWindow, SetMenuDefaultItem, TPM_LEFTALIGN, TPM_RIGHTBUTTON, TrackPopupMenu,
     };
     use windows::core::PCWSTR;
 
@@ -295,7 +294,7 @@ mod win {
             if checked_cmd == u32::from(ID_SELETE_CONNECTION)
                 || checked_cmd == u32::from(ID_SELECT_ALL_CONNECTION)
             {
-                let _ = CheckMenuItem(conn_menu, checked_cmd, MF_BYCOMMAND | MF_CHECKED);
+                let _ = CheckMenuItem(conn_menu, checked_cmd, (MF_BYCOMMAND | MF_CHECKED).0);
             } else if checked_cmd >= CMD_ADAPTER_BASE {
                 let _ = CheckMenuRadioItem(
                     conn_menu,
@@ -351,7 +350,7 @@ mod win {
 
     unsafe fn apply_main_menu_states(popup: HMENU, cfg: &AppConfig) {
         let check = |cmd: u16, on: bool| {
-            let flag = MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED };
+            let flag = (MF_BYCOMMAND | if on { MF_CHECKED } else { MF_UNCHECKED }).0;
             // SAFETY: Valid popup HMENU.
             let _ = unsafe { CheckMenuItem(popup, u32::from(cmd), flag) };
         };
@@ -386,12 +385,13 @@ mod win {
     }
 
     unsafe fn apply_taskbar_menu_states(popup: HMENU, cfg: &AppConfig) {
-        let flag = MF_BYCOMMAND
+        let flag = (MF_BYCOMMAND
             | if cfg.floating.visible {
                 MF_CHECKED
             } else {
                 MF_UNCHECKED
-            };
+            })
+        .0;
         // SAFETY: Valid popup HMENU.
         let _ = unsafe { CheckMenuItem(popup, u32::from(ID_SHOW_MAIN_WND), flag) };
 

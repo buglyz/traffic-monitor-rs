@@ -420,11 +420,14 @@ mod win {
             WM_DESTROY => {
                 TAB_UI.with(|u| {
                     let mut st = u.borrow_mut();
-                    for b in [&mut st.text_brush, &mut st.back_brush, &mut st.graph_brush] {
+                    let handles = [st.text_brush, st.back_brush, st.graph_brush];
+                    st.text_brush = HBRUSH::default();
+                    st.back_brush = HBRUSH::default();
+                    st.graph_brush = HBRUSH::default();
+                    for b in handles {
                         if !b.0.is_null() {
                             // SAFETY: Freeing solid brushes owned by this tab dialog.
-                            let _ = unsafe { DeleteObject(*b) };
-                            *b = HBRUSH::default();
+                            let _ = unsafe { DeleteObject(b) };
                         }
                     }
                 });

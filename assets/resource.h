@@ -484,3 +484,6 @@
 #ifndef ID_APP_EXIT
 #define ID_APP_EXIT 0xE141
 #endif
+#ifndef ID_HELP
+#define ID_HELP 0xE146
+#endif

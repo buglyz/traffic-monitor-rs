@@ -138,7 +138,7 @@ mod win {
                         1
                     }
                     IDOK | IDCANCEL => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                        let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                         1
                     }
                     _ => 0,
@@ -351,7 +351,7 @@ mod win {
             WM_COMMAND => {
                 let id = (wparam.0 & 0xFFFF) as u16;
                 if id == IDOK || id == IDCANCEL {
-                    let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                    let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                     return 1;
                 }
                 0
@@ -567,7 +567,7 @@ mod win {
                     bottom: top_offset + header_h + (row + 1) * cell_h,
                 };
                 let date_key = format!("{year:04}-{month:02}-{day:02}");
-                let daily: DailyTraffic = history.daily.get(&date_key).copied().unwrap_or_default();
+                let daily: DailyTraffic = history.daily.get(&date_key).cloned().unwrap_or_default();
                 let mb = daily.total_bytes() / (1024 * 1024);
                 let bg = if daily.total_bytes() == 0 {
                     colorref(255, 255, 255)
@@ -706,7 +706,7 @@ mod win {
                         1
                     }
                     IDOK | IDCANCEL => {
-                        let _ = unsafe { EndDialog(hwnd, isize::from(IDOK)) };
+                        let _ = unsafe { EndDialog(hwnd, IDOK as isize) };
                         1
                     }
                     _ => 0,

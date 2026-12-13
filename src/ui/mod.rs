@@ -170,8 +170,13 @@ mod app {
         let history_path = AppConfig::history_path();
         let monitor = SystemMonitor::new(&history_path, cfg.general.hardware_monitor_item != 0);
 
-        let mut plugins = PluginManager::new(&AppConfig::plugin_config_dir());
-        plugins.load_plugins(&AppConfig::plugins_dir(), &cfg.general.disabled_plugins);
+        let plugin_cfg_dir = AppConfig::plugin_config_dir();
+        let mut plugins = PluginManager::new(&plugin_cfg_dir);
+        plugins.load_plugins(
+            &AppConfig::plugins_dir(),
+            &plugin_cfg_dir,
+            &cfg.general.disabled_plugins,
+        );
 
         let floating = FloatingWindow::create(hwnd, &cfg, &skin);
         let taskbar = TaskbarWindow::create(hwnd, &cfg);
@@ -607,7 +612,7 @@ mod app {
                         .plugins
                         .items
                         .iter()
-                        .map(|i| (i.item_id.clone(), i.name.clone()))
+                        .map(|i| (i.item_id.clone(), i.item_name.clone()))
                         .collect();
                     if show_set_item_order_dialog(self.hwnd, &mut self.cfg, &pitems) {
                         self.apply_config_and_save();
@@ -619,7 +624,7 @@ mod app {
                         .plugins
                         .items
                         .iter()
-                        .map(|i| (i.item_id.clone(), i.name.clone()))
+                        .map(|i| (i.item_id.clone(), i.item_name.clone()))
                         .collect();
                     let adapter_names: Vec<String> = self
                         .monitor
@@ -833,14 +838,13 @@ mod app {
                             && let Some(app) = g.as_ref()
                             && let Some(entry) = app.plugins.find_item_by_id(&pid)
                         {
-                            let ret = entry.on_mouse_event(
+                            if entry.on_mouse_event(
                                 mtype,
                                 x,
                                 y,
                                 lparam.0 as *mut std::ffi::c_void,
-                                wparam.0 as u32,
-                            );
-                            if ret != 0 {
+                                wparam.0 as i32,
+                            ) {
                                 handled = 1;
                             }
                         }
