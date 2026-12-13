@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 pub mod abi;
 pub mod drawer;
 pub mod host;

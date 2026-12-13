@@ -60,6 +60,7 @@ impl DisplayItem {
         }
     }
 
+    #[allow(dead_code)]
     pub const fn bit_mask(self) -> u32 {
         1u32 << (self as u32)
     }
@@ -112,6 +113,7 @@ impl DisplayItem {
     }
 
     /// Direct port of `CSkinFile::GetDisplayItemXmlNodeName`.
+    #[allow(dead_code)]
     pub const fn xml_node_name(self) -> &'static str {
         match self {
             Self::Upload => "up",

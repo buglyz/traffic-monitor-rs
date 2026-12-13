@@ -163,7 +163,7 @@ pub fn is_taskbar_center_align() -> bool {
         "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
         "TaskbarAl",
     )
-    .map_or(true, |v| v != 0)
+    .is_none_or(|v| v != 0)
 }
 
 /// Direct port of `CWindowsSettingHelper::IsTaskbarWidgetsBtnShown`.
@@ -173,7 +173,7 @@ pub fn is_taskbar_widgets_shown() -> bool {
         "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
         "TaskbarDa",
     )
-    .map_or(false, |v| v != 0)
+    .is_some_and(|v| v != 0)
 }
 
 /// Direct port of `CWindowsSettingHelper::IsTaskbarShowingInAllDisplays`.
@@ -183,7 +183,7 @@ pub fn is_taskbar_showing_in_all_displays() -> bool {
         "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
         "MMTaskbarEnabled",
     )
-    .map_or(true, |v| v != 0)
+    .is_none_or(|v| v != 0)
 }
 
 /// Direct port of `CCommon::GetWindowsThemeColor`.

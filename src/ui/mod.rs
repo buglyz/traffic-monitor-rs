@@ -63,6 +63,7 @@ mod app {
     const CONTROLLER_CLASS: &str = "TrafficMonitorRsController";
     const REFRESH_TIMER_ID: usize = 1;
 
+    #[derive(Default)]
     struct AlertState {
         traffic_notified: bool,
         mem_notified_at: Option<Instant>,
@@ -70,19 +71,6 @@ mod app {
         gpu_temp_notified_at: Option<Instant>,
         hdd_temp_notified_at: Option<Instant>,
         mbd_temp_notified_at: Option<Instant>,
-    }
-
-    impl Default for AlertState {
-        fn default() -> Self {
-            Self {
-                traffic_notified: false,
-                mem_notified_at: None,
-                cpu_temp_notified_at: None,
-                gpu_temp_notified_at: None,
-                hdd_temp_notified_at: None,
-                mbd_temp_notified_at: None,
-            }
-        }
     }
 
     struct AppController {
@@ -417,6 +405,15 @@ mod app {
 
         fn apply_config_and_save(&mut self) {
             self.cfg.sanitize();
+            if self.cfg.taskbar.auto_adapt_light_theme && self.cfg.taskbar.auto_save_color_to_preset
+            {
+                let idx = if is_system_light_theme() {
+                    self.cfg.taskbar.light_default_style
+                } else {
+                    self.cfg.taskbar.dark_default_style
+                };
+                self.cfg.taskbar.save_current_to_preset(idx);
+            }
             let _ = autostart::set_auto_start(self.cfg.general.auto_start);
             let _ = self.cfg.save_to(&self.config_path);
 
@@ -837,16 +834,15 @@ mod app {
                         if let Ok(g) = cell.try_borrow()
                             && let Some(app) = g.as_ref()
                             && let Some(entry) = app.plugins.find_item_by_id(&pid)
-                        {
-                            if entry.on_mouse_event(
+                            && entry.on_mouse_event(
                                 mtype,
                                 x,
                                 y,
                                 lparam.0 as *mut std::ffi::c_void,
                                 wparam.0 as i32,
-                            ) {
-                                handled = 1;
-                            }
+                            )
+                        {
+                            handled = 1;
                         }
                     });
                 }

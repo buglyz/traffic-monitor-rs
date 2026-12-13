@@ -32,14 +32,7 @@ pub fn format_speed_ex(
                 ["B/s", "KB/s", "MB/s", "GB/s"]
             },
         ),
-        SpeedUnit::BitsPerSec => (
-            safe_bps * 8.0,
-            if short_mode {
-                ["b/s", "Kb/s", "Mb/s", "Gb/s"]
-            } else {
-                ["b/s", "Kb/s", "Mb/s", "Gb/s"]
-            },
-        ),
+        SpeedUnit::BitsPerSec => (safe_bps * 8.0, ["b/s", "Kb/s", "Mb/s", "Gb/s"]),
     };
 
     let (scaled, idx) = match select {
@@ -132,6 +125,7 @@ pub fn format_link_speed(bits_per_sec: u64) -> String {
     }
 }
 
+#[allow(dead_code)]
 pub fn format_percent(pct: f32) -> String {
     format_percent_ex(pct, false, true)
 }
@@ -163,6 +157,7 @@ pub fn format_freq_mhz_ex(mhz: f32, with_space: bool) -> String {
     }
 }
 
+#[allow(dead_code)]
 pub fn format_freq_mhz(mhz: f32) -> String {
     format_freq_mhz_ex(mhz, true)
 }
@@ -184,6 +179,7 @@ pub fn format_temp_ex(temp_c: Option<f32>, unit: TemperatureUnit, with_space: bo
     }
 }
 
+#[allow(dead_code)]
 pub fn format_temp(temp_c: Option<f32>, unit: TemperatureUnit) -> String {
     format_temp_ex(temp_c, unit, true)
 }

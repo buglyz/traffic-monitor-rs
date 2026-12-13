@@ -49,6 +49,7 @@ impl FontInfo {
         -((self.size.clamp(5, 72) * effective_dpi + 36) / 72)
     }
 
+    #[allow(dead_code)]
     pub fn style_bits(&self) -> u32 {
         let mut bits = 0u32;
         if self.bold {
@@ -672,6 +673,7 @@ impl TaskbarConfig {
         out
     }
 
+    #[allow(dead_code)]
     pub fn toggle_item(&mut self, item: DisplayItem) {
         if self.display_items.contains(&item) {
             self.display_items.remove(&item);

@@ -61,7 +61,7 @@ impl UsageHistoryBuffer {
         let count = self.counts.entry(key.clone()).or_insert(0);
         let list = self.series.entry(key).or_default();
 
-        if *count % TASKBAR_GRAPH_STEP == 0 {
+        if (*count).is_multiple_of(TASKBAR_GRAPH_STEP) {
             if let Some(front) = list.front_mut() {
                 *front /= TASKBAR_GRAPH_STEP as i32;
             }

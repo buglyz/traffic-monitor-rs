@@ -190,6 +190,7 @@ pub fn available_languages() -> Vec<LanguageInfo> {
         .unwrap_or_default()
 }
 
+#[allow(dead_code)]
 pub fn current_language_info() -> LanguageInfo {
     tables().read().map(|g| g.info.clone()).unwrap_or_default()
 }
@@ -210,6 +211,7 @@ pub fn load_menu_text(key: &str) -> String {
         .unwrap_or_else(|| key.to_string())
 }
 
+#[allow(dead_code)]
 pub fn load_text_format(key: &str, args: &[&str]) -> String {
     let mut s = load_text(key);
     for (i, arg) in args.iter().enumerate() {

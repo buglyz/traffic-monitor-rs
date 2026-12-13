@@ -12,10 +12,10 @@ mod win {
         TCN_SELCHANGE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateDialogParamW, DialogBoxParamW, EndDialog, GetClientRect, GetDlgItem, GetWindowRect,
-        GWL_STYLE, GetWindowLongW, MoveWindow, SW_HIDE, SW_SHOW, SendMessageW, SetWindowLongW,
-        ShowWindow, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_INITDIALOG, WM_MOUSEWHEEL,
-        WM_NOTIFY, WM_VSCROLL, WS_VSCROLL,
+        CreateDialogParamW, DialogBoxParamW, EndDialog, GWL_STYLE, GetClientRect, GetDlgItem,
+        GetWindowLongW, MoveWindow, SW_HIDE, SW_SHOW, SendMessageW, SetWindowLongW, ShowWindow,
+        WM_COMMAND, WM_CTLCOLORSTATIC, WM_DESTROY, WM_INITDIALOG, WM_MOUSEWHEEL, WM_NOTIFY,
+        WM_VSCROLL, WS_VSCROLL,
     };
     use windows::core::{PCWSTR, PWSTR};
 
@@ -207,18 +207,7 @@ mod win {
                     }
 
                     // Compute interior tab display area in parent coordinates
-                    let mut tab_rc = RECT::default();
-                    let mut dlg_rc = RECT::default();
                     unsafe {
-                        let _ = GetWindowRect(tab, &mut tab_rc);
-                        let _ = GetWindowRect(hwnd, &mut dlg_rc);
-                        let mut rel = RECT {
-                            left: tab_rc.left - dlg_rc.left - 8,
-                            top: tab_rc.top - dlg_rc.top - 30,
-                            right: tab_rc.right - dlg_rc.left - 8,
-                            bottom: tab_rc.bottom - dlg_rc.top - 30,
-                        };
-                        // Map properly via Client coords
                         let mut cr = RECT::default();
                         let _ = GetClientRect(tab, &mut cr);
                         let _ = SendMessageW(
@@ -230,7 +219,7 @@ mod win {
                         let mut pt = windows::Win32::Foundation::POINT { x: cr.left, y: cr.top };
                         let _ = windows::Win32::Graphics::Gdi::ClientToScreen(tab, &mut pt);
                         let _ = windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt);
-                        rel = RECT {
+                        let rel = RECT {
                             left: pt.x,
                             top: pt.y,
                             right: pt.x + (cr.right - cr.left),

@@ -136,7 +136,9 @@ pub struct SkinFile {
     pub info: SkinInfo,
     pub layout: SkinLayoutInfo,
     pub preview: SkinPreviewInfo,
+    #[allow(dead_code)]
     pub plugin_map: BTreeMap<String, String>,
+    #[allow(dead_code)]
     pub is_png: bool,
     pub background_s: Option<LoadedSkinImage>,
     pub background_l: Option<LoadedSkinImage>,

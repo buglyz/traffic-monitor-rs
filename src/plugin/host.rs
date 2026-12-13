@@ -103,6 +103,7 @@ impl TrafficMonitorHost {
         }
     }
 
+    #[allow(dead_code)]
     pub fn set_notify_callback(&self, cb: impl Fn(&str) + 'static) {
         if let Ok(mut slot) = self.notify_cb.try_borrow_mut() {
             *slot = Some(Box::new(cb));

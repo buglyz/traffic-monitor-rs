@@ -219,7 +219,6 @@ mod win {
         pages: [HWND; 2],
         cal_year: i32,
         cal_month: u32,
-        view_group: usize,
     }
 
     thread_local! {
@@ -234,7 +233,6 @@ mod win {
                 pages: [HWND::default(); 2],
                 cal_year: today.year(),
                 cal_month: today.month(),
-                view_group: 0,
             });
         });
         let _ = unsafe {

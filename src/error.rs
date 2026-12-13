@@ -21,6 +21,7 @@ pub enum AppError {
     #[error("Win32 API error: {0}")]
     Win32(String),
 
+    #[allow(dead_code)]
     #[error("configuration error: {0}")]
     Config(String),
 }

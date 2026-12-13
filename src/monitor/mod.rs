@@ -19,6 +19,7 @@ use self::temperature::{TemperatureMonitor, TemperatureSnapshot};
 /// Complete telemetry snapshot produced on every refresh tick.
 #[derive(Debug, Clone, Default)]
 pub struct MonitorSnapshot {
+    #[allow(dead_code)]
     pub active_adapter_name: String,
     pub up_speed_bps: f64,
     pub down_speed_bps: f64,

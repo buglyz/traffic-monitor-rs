@@ -69,6 +69,7 @@ impl TrafficHistory {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn export_csv(&self, path: &Path) -> AppResult<()> {
         let mut csv = String::from("Date,UploadBytes,DownloadBytes,TotalBytes\r\n");
         for (date, item) in &self.daily {
