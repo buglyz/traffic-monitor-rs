@@ -1,114 +1,316 @@
-pub mod info_dialogs;
-pub mod plugin_skin_dialogs;
-pub mod settings_dialog;
+//! Native Win32 RC dialog bindings — 1:1 port of upstream `TrafficMonitor.rc` dialogs.
+
+pub mod info_history;
+pub mod options;
+pub mod skin_plugin;
+pub mod sub_dialogs;
+pub mod taskbar_settings;
 
 #[cfg(windows)]
-pub use info_dialogs::{show_history_dialog, show_network_info_dialog};
-#[cfg(windows)]
-pub use plugin_skin_dialogs::{show_plugin_manager_dialog, show_skin_dialog};
-#[cfg(windows)]
-pub use settings_dialog::show_settings_dialog;
-
-#[cfg(windows)]
-pub(crate) mod helpers {
-    use std::cell::Cell;
-
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-    use windows::Win32::Graphics::Gdi::HFONT;
-    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::UI::Shell::ShellExecuteW;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, HMENU, SW_SHOWNORMAL, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE,
-        WM_SETFONT,
+pub mod helpers {
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        CreateSolidBrush, DeleteObject, HBRUSH, InvalidateRect,
     };
-    use windows::core::PCWSTR;
+    use windows::Win32::UI::Controls::{
+        LVCF_FMT, LVCF_TEXT, LVCF_WIDTH, LVCFMT_LEFT, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
+        LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETITEMTEXTW, LVS_EX_FULLROWSELECT,
+        LVS_EX_GRIDLINES, LVM_SETEXTENDEDLISTVIEWSTYLE,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL,
+        GetClientRect, GetDlgItem, GetWindowTextW, ICON_BIG, ICON_SMALL, SB_LINEUP, SB_LINEDOWN,
+        SB_PAGEUP, SB_PAGEDOWN, SB_THUMBPOSITION, SB_THUMBTRACK, SB_VERT, SCROLLINFO,
+        SIF_ALL, SIF_POS, SendDlgItemMessageW, SendMessageW, SetScrollInfo, SetWindowTextW,
+        ScrollWindow, WM_SETICON,
+    };
+    use windows::core::PWSTR;
 
-    use crate::ui::render::create_font;
-    use crate::win32::to_wide;
+    use crate::i18n::translate_dialog;
+    use crate::win32::{load_app_icon, to_wide};
 
-    thread_local! {
-        static DIALOG_UI_FONT: Cell<HFONT> = Cell::new(HFONT::default());
-    }
+    pub const BST_UNCHECKED_U: usize = 0;
+    pub const BST_CHECKED_U: usize = 1;
 
-    pub fn ui_font() -> HFONT {
-        DIALOG_UI_FONT.with(|cell| {
-            let existing = cell.get();
-            if !existing.0.is_null() {
-                return existing;
-            }
-            let created = create_font("Microsoft YaHei UI", 14, false);
-            cell.set(created);
-            created
-        })
-    }
-
-    pub fn current_hinstance() -> HINSTANCE {
-        // SAFETY: Queries current module handle.
-        unsafe { GetModuleHandleW(PCWSTR::null()) }
-            .map(|m| HINSTANCE(m.0))
-            .unwrap_or_default()
-    }
-
-    pub fn open_folder_in_explorer(path: &std::path::Path) {
-        let _ = std::fs::create_dir_all(path);
-        let verb = to_wide("open");
-        let target = to_wide(&path.to_string_lossy());
-        // SAFETY: Opens directory in Windows Explorer via ShellExecuteW.
-        unsafe {
-            let _ = ShellExecuteW(
-                HWND::default(),
-                PCWSTR(verb.as_ptr()),
-                PCWSTR(target.as_ptr()),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            );
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn create_child_control(
-        parent: HWND,
-        class_name: &str,
-        text: &str,
-        style: WINDOW_STYLE,
-        ex_style: WINDOW_EX_STYLE,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        control_id: usize,
-    ) -> HWND {
-        let cls = to_wide(class_name);
-        let txt = to_wide(text);
-        let hinstance = current_hinstance();
-
-        // SAFETY: Creates a standard Win32 child control and applies crisp Microsoft YaHei UI font.
-        let hwnd = unsafe {
-            CreateWindowExW(
-                ex_style,
-                PCWSTR(cls.as_ptr()),
-                PCWSTR(txt.as_ptr()),
-                style,
-                x,
-                y,
-                w,
-                h,
-                parent,
-                HMENU(control_id as *mut std::ffi::c_void),
-                hinstance,
-                None,
-            )
-        }
-        .unwrap_or_default();
-
-        if !hwnd.0.is_null() {
-            let font = ui_font();
-            // SAFETY: Applies cached Microsoft YaHei UI font to child control.
+    /// Translate all `TXT_*` strings and set the official TrafficMonitor window icon.
+    pub fn init_rc_dialog(hwnd: HWND) {
+        translate_dialog(hwnd);
+        let icon = load_app_icon();
+        if !icon.0.is_null() {
+            // SAFETY: Setting dialog titlebar icons.
             unsafe {
-                let _ = SendMessageW(hwnd, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
+                let _ = SendMessageW(hwnd, WM_SETICON, WPARAM(ICON_SMALL as usize), LPARAM(icon.0 as isize));
+                let _ = SendMessageW(hwnd, WM_SETICON, WPARAM(ICON_BIG as usize), LPARAM(icon.0 as isize));
             }
         }
-        hwnd
+    }
+
+    pub fn set_check(dlg: HWND, id: u16, checked: bool) {
+        let state = if checked { BST_CHECKED_U } else { BST_UNCHECKED_U };
+        // SAFETY: Sending BM_SETCHECK to dialog checkbox/radio control.
+        unsafe {
+            let _ = SendDlgItemMessageW(dlg, i32::from(id), BM_SETCHECK, WPARAM(state), LPARAM(0));
+        }
+    }
+
+    pub fn get_check(dlg: HWND, id: u16) -> bool {
+        // SAFETY: Querying BM_GETCHECK on dialog checkbox/radio control.
+        let res = unsafe {
+            SendDlgItemMessageW(dlg, i32::from(id), BM_GETCHECK, WPARAM(0), LPARAM(0))
+        };
+        res.0 as usize == BST_CHECKED_U
+    }
+
+    pub fn set_dlg_text(dlg: HWND, id: u16, text: &str) {
+        let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) else {
+            return;
+        };
+        let wide = to_wide(text);
+        // SAFETY: Valid dialog child control handle.
+        let _ = unsafe { SetWindowTextW(ctrl, windows::core::PCWSTR(wide.as_ptr())) };
+    }
+
+    pub fn get_dlg_text(dlg: HWND, id: u16) -> String {
+        let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) else {
+            return String::new();
+        };
+        let mut buf = [0u16; 512];
+        // SAFETY: Reading control text into stack buffer.
+        let len = unsafe { GetWindowTextW(ctrl, &mut buf) };
+        if len <= 0 {
+            String::new()
+        } else {
+            String::from_utf16_lossy(&buf[..len as usize])
+        }
+    }
+
+    pub fn get_dlg_i32(dlg: HWND, id: u16, default: i32) -> i32 {
+        get_dlg_text(dlg, id).trim().parse::<i32>().unwrap_or(default)
+    }
+
+    pub fn enable_dlg_item(dlg: HWND, id: u16, enable: bool) {
+        if let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) {
+            // SAFETY: Enabling or disabling a child control.
+            let _ = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(ctrl, enable) };
+        }
+    }
+
+    pub fn combo_reset_and_fill(dlg: HWND, id: u16, items: &[&str], selected: usize) {
+        // SAFETY: Standard Win32 ComboBox population.
+        unsafe {
+            let _ = SendDlgItemMessageW(dlg, i32::from(id), CB_RESETCONTENT, WPARAM(0), LPARAM(0));
+            for item in items {
+                let w = to_wide(item);
+                let _ = SendDlgItemMessageW(
+                    dlg,
+                    i32::from(id),
+                    CB_ADDSTRING,
+                    WPARAM(0),
+                    LPARAM(w.as_ptr() as isize),
+                );
+            }
+            let _ = SendDlgItemMessageW(dlg, i32::from(id), CB_SETCURSEL, WPARAM(selected), LPARAM(0));
+        }
+    }
+
+    pub fn combo_get_sel(dlg: HWND, id: u16) -> usize {
+        // SAFETY: Querying ComboBox current selection.
+        let res = unsafe {
+            SendDlgItemMessageW(dlg, i32::from(id), CB_GETCURSEL, WPARAM(0), LPARAM(0))
+        };
+        res.0.max(0) as usize
+    }
+
+    pub fn lv_init_columns(lv: HWND, cols: &[(&str, i32)]) {
+        // SAFETY: Configuring SysListView32 extended styles and columns.
+        unsafe {
+            let ex = LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES;
+            let _ = SendMessageW(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, WPARAM(ex as usize), LPARAM(ex as isize));
+            for (idx, (title, width)) in cols.iter().enumerate() {
+                let mut w = to_wide(title);
+                let col = LVCOLUMNW {
+                    mask: LVCF_FMT | LVCF_WIDTH | LVCF_TEXT,
+                    fmt: LVCFMT_LEFT,
+                    cx: *width,
+                    pszText: PWSTR(w.as_mut_ptr()),
+                    ..Default::default()
+                };
+                let _ = SendMessageW(
+                    lv,
+                    LVM_INSERTCOLUMNW,
+                    WPARAM(idx),
+                    LPARAM((&col as *const LVCOLUMNW) as isize),
+                );
+            }
+        }
+    }
+
+    pub fn lv_clear(lv: HWND) {
+        // SAFETY: Clearing all rows in SysListView32.
+        let _ = unsafe { SendMessageW(lv, LVM_DELETEALLITEMS, WPARAM(0), LPARAM(0)) };
+    }
+
+    pub fn lv_add_row(lv: HWND, row: i32, cells: &[&str]) {
+        let Some(first) = cells.first() else {
+            return;
+        };
+        let mut w0 = to_wide(first);
+        let item = LVITEMW {
+            mask: LVIF_TEXT,
+            iItem: row,
+            iSubItem: 0,
+            pszText: PWSTR(w0.as_mut_ptr()),
+            ..Default::default()
+        };
+        // SAFETY: Inserting row and sub-items into valid SysListView32.
+        unsafe {
+            let inserted = SendMessageW(
+                lv,
+                LVM_INSERTITEMW,
+                WPARAM(0),
+                LPARAM((&item as *const LVITEMW) as isize),
+            )
+            .0 as i32;
+            for (sub, text) in cells.iter().enumerate().skip(1) {
+                let mut ws = to_wide(text);
+                let sub_item = LVITEMW {
+                    mask: LVIF_TEXT,
+                    iItem: inserted,
+                    iSubItem: sub as i32,
+                    pszText: PWSTR(ws.as_mut_ptr()),
+                    ..Default::default()
+                };
+                let _ = SendMessageW(
+                    lv,
+                    LVM_SETITEMTEXTW,
+                    WPARAM(inserted as usize),
+                    LPARAM((&sub_item as *const LVITEMW) as isize),
+                );
+            }
+        }
+    }
+
+    /// Enable vertical scrolling on tall child tab dialogs (`IDD_TASKBAR_SETTINGS_DIALOG` / `IDD_GENERAL_SETTINGS_DIALOG`).
+    pub fn setup_vertical_scroll(hwnd: HWND, content_height: i32) {
+        let mut rc = RECT::default();
+        // SAFETY: Querying visible client area height.
+        let _ = unsafe { GetClientRect(hwnd, &mut rc) };
+        let page = (rc.bottom - rc.top).max(1);
+        let max_v = content_height.max(page);
+        let si = SCROLLINFO {
+            cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_ALL,
+            nMin: 0,
+            nMax: max_v,
+            nPage: page as u32,
+            nPos: 0,
+            ..Default::default()
+        };
+        // SAFETY: Configuring vertical scroll range.
+        unsafe {
+            SetScrollInfo(hwnd, SB_VERT, &si, true);
+        }
+    }
+
+    pub fn handle_vscroll(hwnd: HWND, wparam: WPARAM, current_pos: &mut i32, content_height: i32) {
+        let mut rc = RECT::default();
+        // SAFETY: Getting client height to clamp scroll position.
+        let _ = unsafe { GetClientRect(hwnd, &mut rc) };
+        let page = (rc.bottom - rc.top).max(1);
+        let max_pos = (content_height - page).max(0);
+        let code = (wparam.0 & 0xFFFF) as u32;
+        let thumb = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
+        let new_pos = match code {
+            x if x == SB_LINEUP.0 as u32 => (*current_pos - 24).max(0),
+            x if x == SB_LINEDOWN.0 as u32 => (*current_pos + 24).min(max_pos),
+            x if x == SB_PAGEUP.0 as u32 => (*current_pos - page).max(0),
+            x if x == SB_PAGEDOWN.0 as u32 => (*current_pos + page).min(max_pos),
+            x if x == SB_THUMBTRACK.0 as u32 || x == SB_THUMBPOSITION.0 as u32 => {
+                thumb.clamp(0, max_pos)
+            }
+            _ => return,
+        };
+        apply_scroll_pos(hwnd, current_pos, new_pos);
+    }
+
+    pub fn handle_mousewheel_scroll(
+        hwnd: HWND,
+        wparam: WPARAM,
+        current_pos: &mut i32,
+        content_height: i32,
+    ) {
+        let mut rc = RECT::default();
+        // SAFETY: Getting client height.
+        let _ = unsafe { GetClientRect(hwnd, &mut rc) };
+        let page = (rc.bottom - rc.top).max(1);
+        let max_pos = (content_height - page).max(0);
+        let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
+        let step = if delta > 0 { -40 } else { 40 };
+        let new_pos = (*current_pos + step).clamp(0, max_pos);
+        apply_scroll_pos(hwnd, current_pos, new_pos);
+    }
+
+    fn apply_scroll_pos(hwnd: HWND, current_pos: &mut i32, new_pos: i32) {
+        let dy = *current_pos - new_pos;
+        if dy == 0 {
+            return;
+        }
+        *current_pos = new_pos;
+        let si = SCROLLINFO {
+            cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_POS,
+            nPos: new_pos,
+            ..Default::default()
+        };
+        // SAFETY: Scrolling child controls smoothly and updating thumb.
+        unsafe {
+            SetScrollInfo(hwnd, SB_VERT, &si, true);
+            let _ = ScrollWindow(hwnd, 0, dy, None, None);
+        }
+    }
+
+    /// Make a static color-swatch control clickable (`SS_NOTIFY`).
+    pub fn make_static_clickable(dlg: HWND, id: u16) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_STYLE, GetWindowLongW, SS_NOTIFY, SetWindowLongW,
+        };
+        if let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) {
+            // SAFETY: Adding SS_NOTIFY so clicking the color box sends STN_CLICKED via WM_COMMAND.
+            unsafe {
+                let st = GetWindowLongW(ctrl, GWL_STYLE) as u32;
+                SetWindowLongW(ctrl, GWL_STYLE, (st | SS_NOTIFY.0) as i32);
+            }
+        }
+    }
+
+    pub fn replace_color_brush(slot: &mut HBRUSH, colorref: u32) -> HBRUSH {
+        if !slot.0.is_null() {
+            // SAFETY: Deleting previously allocated solid brush.
+            let _ = unsafe { DeleteObject(*slot) };
+        }
+        // SAFETY: Creating new solid brush for swatch rendering.
+        let b = unsafe { CreateSolidBrush(COLORREF(colorref)) };
+        *slot = b;
+        b
+    }
+
+    pub fn invalidate_dlg_item(dlg: HWND, id: u16) {
+        if let Ok(ctrl) = (unsafe { GetDlgItem(dlg, i32::from(id)) }) {
+            // SAFETY: Repainting updated color swatch control.
+            let _ = unsafe { InvalidateRect(ctrl, None, true) };
+        }
     }
 }
+
+#[cfg(windows)]
+pub use info_history::{show_about_dialog, show_history_dialog, show_network_info_dialog};
+#[cfg(windows)]
+pub use options::show_options_dialog;
+#[cfg(windows)]
+pub use skin_plugin::{show_plugin_manager_dialog, show_skin_dialog};
+#[cfg(windows)]
+pub use sub_dialogs::{
+    show_auto_adapt_settings_dialog, show_display_text_dialog, show_icon_select_dialog,
+    show_main_color_dialog, show_select_connections_dialog, show_set_item_order_dialog,
+    show_skin_auto_adapt_dialog, show_taskbar_color_dialog, show_win11_taskbar_dialog,
+};

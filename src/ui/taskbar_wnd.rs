@@ -1,916 +1,1160 @@
+//! Direct port of upstream `TaskBarDlg.cpp`, `Win11TaskbarDlg.cpp`, and `ClassicalTaskbarDlg.cpp`.
+//!
+//! Preserves verified Windows 11 24H2 visibility (`WS_POPUP + WS_EX_LAYERED + SetParent + UpdateLayeredWindow`).
+
 #[cfg(windows)]
-mod win_taskbar {
+mod win {
     use std::cell::RefCell;
 
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject, EndPaint,
-        PAINTSTRUCT,
+        DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER,
+        HBRUSH, HFONT, ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
-    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Controls::{
+        TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTTOOLINFOW, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
+        TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, FindWindowExW,
-        FindWindowW, GetClientRect, GetParent, GetWindowRect, HMENU, HWND_TOP, IDC_ARROW,
-        LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-        SetParent, SetWindowPos, ShowWindow, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-        WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_POPUP,
+        CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
+        FindWindowExW, FindWindowW, GetWindowRect, HWND_TOP, IDC_ARROW, IsWindow, LoadCursorW,
+        MoveWindow, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SendMessageW,
+        SetParent, SetWindowPos, ShowWindow, WM_APP, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
+        WM_LBUTTONUP, WM_MOUSEWHEEL, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
     use windows::core::PCWSTR;
 
-    use crate::config::{AppConfig, DisplayItem};
-    use crate::error::{AppError, AppResult};
+    use crate::config::{AppConfig, DisplayItem, compute_usage_graph_color};
+    use crate::i18n::load_text;
     use crate::monitor::MonitorSnapshot;
-    use crate::monitor::format::format_item_value;
+    use crate::monitor::format::{format_bytes, format_item_value_for, format_speed_ex};
+    use crate::plugin::PluginManager;
     use crate::plugin::abi::{
         MF_TASKBAR_WND, MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
     };
-    use crate::plugin::drawer::GdiPluginDrawer;
-    use crate::skin::parse_hex_colorref;
-    use crate::ui::render::{LayeredSurface, create_alpha_font};
-    use crate::ui::{execute_double_click_action, tray, with_controller};
-    use crate::win32::{get_window_dpi, is_system_light_theme, is_windows_11, to_wide};
+    use crate::ui::render::{LayeredSurface, create_font_from_info, delete_font};
+    use crate::ui::taskbar_layout::{
+        MeasuredTaskbarItem, TaskbarItemKey, TaskbarLayoutResult, UsageHistoryBuffer,
+        calculate_netspeed_percent, calculate_taskbar_layout,
+    };
+    use crate::win32::{
+        current_module, get_window_dpi, is_system_light_theme, is_taskbar_center_align,
+        is_taskbar_showing_in_all_displays, is_taskbar_widgets_shown, is_windows_11, scale_dpi,
+        secondary_taskbar_handles, to_wide, windows_theme_color,
+    };
 
-    const CLASS_NAME: &str = "TrafficMonitorRSTaskbarWnd";
+    const TASKBAR_CLASS: &str = "TrafficMonitorRsTaskbarWnd";
+
+    pub const WM_TASKBAR_RCLICK: u32 = WM_APP + 301;
+    pub const WM_TASKBAR_DBLCLK: u32 = WM_APP + 302;
+    pub const WM_TASKBAR_PLUGIN_CLICK: u32 = WM_APP + 303;
 
     #[derive(Clone)]
-    struct PluginHitRect {
-        item_id: String,
-        rect: RECT,
+    struct TaskbarBridge {
+        owner_hwnd: HWND,
+        plugin_rects: Vec<(String, RECT)>,
+        last_clicked_plugin: Option<String>,
+        last_mouse_event: Option<(String, i32, i32, i32)>,
     }
 
     thread_local! {
-        static PLUGIN_HIT_RECTS: RefCell<Vec<PluginHitRect>> = const { RefCell::new(Vec::new()) };
+        static BRIDGE: RefCell<TaskbarBridge> = RefCell::new(TaskbarBridge {
+            owner_hwnd: HWND::default(),
+            plugin_rects: Vec::new(),
+            last_clicked_plugin: None,
+            last_mouse_event: None,
+        });
     }
 
-    fn scale_dpi(px_at_96: i32, dpi: i32) -> i32 {
-        ((px_at_96 * dpi.max(96)) + 48) / 96
+    pub fn take_last_clicked_plugin() -> Option<String> {
+        BRIDGE
+            .try_with(|b| b.try_borrow().ok().and_then(|g| g.last_clicked_plugin.clone()))
+            .ok()
+            .flatten()
     }
 
-    /// Create the taskbar window via WS_POPUP + SetParent(Shell_TrayWnd) for Win10 & Win11 24H2.
-    pub fn create(cfg: &AppConfig) -> AppResult<HWND> {
-        let class_wide = to_wide(CLASS_NAME);
-        let title_wide = to_wide("TrafficMonitor-RS-Taskbar");
+    pub fn take_last_mouse_event() -> Option<(String, i32, i32, i32)> {
+        BRIDGE
+            .try_with(|b| b.try_borrow_mut().ok().and_then(|mut g| g.last_mouse_event.take()))
+            .ok()
+            .flatten()
+    }
 
-        // SAFETY: Registers taskbar widget class and mounts a layered window into `Shell_TrayWnd`.
-        unsafe {
-            let hmodule = GetModuleHandleW(PCWSTR::null())
-                .map_err(|e| AppError::Win32(format!("GetModuleHandleW: {e}")))?;
-            let hinstance = HINSTANCE(hmodule.0);
-            let cursor = LoadCursorW(HINSTANCE::default(), IDC_ARROW).unwrap_or_default();
+    pub struct TaskbarWindow {
+        hwnd: HWND,
+        tooltip_hwnd: HWND,
+        taskbar_hwnd: HWND,
+        parent_hwnd: HWND,
+        notify_hwnd: HWND,
+        start_hwnd: HWND,
+        min_hwnd: HWND,
+        bar_hwnd: HWND,
+        min_orig_rect: Option<RECT>,
+        min_left_space: i32,
+        min_top_space: i32,
+        is_secondary: bool,
+        is_win11: bool,
+        taskbar_on_top_or_bottom: bool,
+        font: HFONT,
+        cached_font_key: String,
+        surface: Option<LayeredSurface>,
+        layout: TaskbarLayoutResult,
+        history: UsageHistoryBuffer,
+        last_x: i32,
+        last_y: i32,
+        last_w: i32,
+        last_h: i32,
+    }
 
-            let wc = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+    impl TaskbarWindow {
+        pub fn create(owner_hwnd: HWND, cfg: &AppConfig) -> Option<Self> {
+            let hinst = current_module();
+            let class_w = to_wide(TASKBAR_CLASS);
+            // SAFETY: Loading standard arrow cursor.
+            let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default();
+            let wc = WNDCLASSW {
                 style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
-                lpfnWndProc: Some(wnd_proc),
-                hInstance: hinstance,
+                lpfnWndProc: Some(taskbar_wnd_proc),
+                hInstance: hinst.into(),
                 hCursor: cursor,
-                lpszClassName: PCWSTR(class_wide.as_ptr()),
+                hbrBackground: HBRUSH::default(),
+                lpszClassName: PCWSTR(class_w.as_ptr()),
                 ..Default::default()
             };
-            RegisterClassExW(&wc);
-
-            let taskbar_hwnd = find_taskbar_hwnd().unwrap_or_default();
-            if taskbar_hwnd.0.is_null() {
-                return Ok(HWND::default());
+            // SAFETY: Registering class (harmless if already registered).
+            unsafe {
+                let _ = RegisterClassW(&wc);
             }
 
-            let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                PCWSTR(class_wide.as_ptr()),
-                PCWSTR(title_wide.as_ptr()),
-                WS_POPUP,
-                0,
-                0,
-                320,
-                40,
-                HWND::default(),
-                HMENU::default(),
-                hinstance,
-                None,
-            )
-            .map_err(|e| AppError::Win32(format!("CreateWindowExW(taskbar): {e}")))?;
-
-            let _ = SetParent(hwnd, taskbar_hwnd);
-            apply_config(hwnd, cfg);
-            Ok(hwnd)
-        }
-    }
-
-    pub fn apply_config(hwnd: HWND, cfg: &AppConfig) {
-        if hwnd.0.is_null() {
-            return;
-        }
-        if !cfg.taskbar.enabled {
-            // SAFETY: Hide taskbar widget when disabled.
-            unsafe {
-                let _ = ShowWindow(hwnd, SW_HIDE);
+            let title_w = to_wide("TrafficMonitorTaskbar");
+            // SAFETY: Verified Win11 24H2 pattern: `WS_POPUP` + `WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`.
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    PCWSTR(class_w.as_ptr()),
+                    PCWSTR(title_w.as_ptr()),
+                    WS_POPUP,
+                    0,
+                    0,
+                    120,
+                    32,
+                    None,
+                    None,
+                    hinst,
+                    None,
+                )
             }
-            return;
-        }
-        reposition_in_taskbar(hwnd, cfg);
-        // SAFETY: Show without stealing focus.
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        }
-        render_taskbar(hwnd);
-    }
+            .ok()?;
 
-    /// Re-anchor if Explorer restarted or taskbar resized, then render via UpdateLayeredWindow.
-    pub fn ensure_attached_and_invalidate(hwnd: HWND) {
-        if hwnd.0.is_null() {
-            return;
-        }
-        let cfg = with_controller(|c| c.config.clone());
-        let Some(cfg) = cfg else {
-            return;
-        };
-        if !cfg.taskbar.enabled {
-            return;
+            let tooltip_hwnd = create_tooltip(hwnd);
+
+            let _ = BRIDGE.try_with(|b| {
+                if let Ok(mut g) = b.try_borrow_mut() {
+                    g.owner_hwnd = owner_hwnd;
+                }
+            });
+
+            let mut tb = Self {
+                hwnd,
+                tooltip_hwnd,
+                taskbar_hwnd: HWND::default(),
+                parent_hwnd: HWND::default(),
+                notify_hwnd: HWND::default(),
+                start_hwnd: HWND::default(),
+                min_hwnd: HWND::default(),
+                bar_hwnd: HWND::default(),
+                min_orig_rect: None,
+                min_left_space: 0,
+                min_top_space: 0,
+                is_secondary: false,
+                is_win11: is_windows_11(),
+                taskbar_on_top_or_bottom: true,
+                font: HFONT::default(),
+                cached_font_key: String::new(),
+                surface: None,
+                layout: TaskbarLayoutResult::default(),
+                history: UsageHistoryBuffer::default(),
+                last_x: i32::MIN,
+                last_y: i32::MIN,
+                last_w: 0,
+                last_h: 0,
+            };
+            tb.attach_to_taskbar(cfg);
+            Some(tb)
         }
 
-        if let Some(shell_tray) = find_taskbar_hwnd() {
-            // SAFETY: Re-parent if Windows Explorer restarted and created a new `Shell_TrayWnd`.
-            unsafe {
-                let current_parent = GetParent(hwnd).unwrap_or_default();
-                if current_parent != shell_tray {
-                    let _ = SetParent(hwnd, shell_tray);
+        pub fn hwnd(&self) -> HWND {
+            self.hwnd
+        }
+
+        /// Re-attach to taskbar (called at startup, after `TaskbarCreated`, or display changes).
+        pub fn attach_to_taskbar(&mut self, cfg: &AppConfig) {
+            self.reset_classical_taskbar();
+            let (h_tb, is_sec) = find_taskbar_handle(cfg);
+            self.taskbar_hwnd = h_tb;
+            self.is_secondary = is_sec;
+            if h_tb.0.is_null() {
+                return;
+            }
+
+            if self.is_win11 {
+                // Direct port of `CWin11TaskbarDlg::InitTaskbarWnd`
+                let notify_cls = to_wide("TrayNotifyWnd");
+                let start_cls = to_wide("Start");
+                // SAFETY: Finding child windows inside `Shell_TrayWnd`.
+                unsafe {
+                    self.notify_hwnd =
+                        FindWindowExW(h_tb, HWND::default(), PCWSTR(notify_cls.as_ptr()), PCWSTR::null())
+                            .unwrap_or_default();
+                    self.start_hwnd =
+                        FindWindowExW(h_tb, HWND::default(), PCWSTR(start_cls.as_ptr()), PCWSTR::null())
+                            .unwrap_or_default();
+                }
+                self.parent_hwnd = h_tb;
+                self.taskbar_on_top_or_bottom = true;
+            } else {
+                // Direct port of `CClassicalTaskbarDlg::InitTaskbarWnd`
+                let rebar_cls = to_wide("ReBarWindow32");
+                let worker_cls = to_wide("WorkerW");
+                let min_cls = to_wide("MSTaskSwWClass");
+                let min_cls2 = to_wide("MSTaskListWClass");
+                // SAFETY: Finding classic taskbar child containers.
+                unsafe {
+                    let mut bar = FindWindowExW(
+                        h_tb,
+                        HWND::default(),
+                        PCWSTR(rebar_cls.as_ptr()),
+                        PCWSTR::null(),
+                    )
+                    .unwrap_or_default();
+                    if bar.0.is_null() {
+                        bar = FindWindowExW(
+                            h_tb,
+                            HWND::default(),
+                            PCWSTR(worker_cls.as_ptr()),
+                            PCWSTR::null(),
+                        )
+                        .unwrap_or_default();
+                    }
+                    let mut min = FindWindowExW(
+                        bar,
+                        HWND::default(),
+                        PCWSTR(min_cls.as_ptr()),
+                        PCWSTR::null(),
+                    )
+                    .unwrap_or_default();
+                    if min.0.is_null() {
+                        min = FindWindowExW(
+                            bar,
+                            HWND::default(),
+                            PCWSTR(min_cls2.as_ptr()),
+                            PCWSTR::null(),
+                        )
+                        .unwrap_or_default();
+                    }
+                    self.bar_hwnd = bar;
+                    self.min_hwnd = min;
+                    self.parent_hwnd = if !bar.0.is_null() { bar } else { h_tb };
+
+                    let mut rc_tb = RECT::default();
+                    if GetWindowRect(h_tb, &mut rc_tb).is_ok() {
+                        self.taskbar_on_top_or_bottom =
+                            (rc_tb.right - rc_tb.left) >= (rc_tb.bottom - rc_tb.top);
+                    }
                 }
             }
-            reposition_in_taskbar(hwnd, &cfg);
+
+            if !self.parent_hwnd.0.is_null() {
+                // SAFETY: Reparenting our popup layered window into `Shell_TrayWnd` (or `ReBarWindow32`).
+                let _ = unsafe { SetParent(self.hwnd, self.parent_hwnd) };
+            }
+            self.last_x = i32::MIN;
         }
 
-        render_taskbar(hwnd);
-    }
-
-    fn find_taskbar_hwnd() -> Option<HWND> {
-        let class = to_wide("Shell_TrayWnd");
-        // SAFETY: Queries top-level Windows taskbar handle.
-        unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null()) }
-            .ok()
-            .filter(|h| !h.0.is_null())
-    }
-
-    fn find_child_by_class(parent: HWND, class_name: &str) -> Option<HWND> {
-        let class = to_wide(class_name);
-        // SAFETY: Queries direct child window inside `Shell_TrayWnd`.
-        unsafe {
-            FindWindowExW(
-                parent,
-                HWND::default(),
-                PCWSTR(class.as_ptr()),
-                PCWSTR::null(),
-            )
+        pub fn set_visible(&self, visible: bool) {
+            // SAFETY: Show or hide taskbar window without stealing focus.
+            unsafe {
+                let _ = ShowWindow(
+                    self.hwnd,
+                    if visible {
+                        SW_SHOWNOACTIVATE
+                    } else {
+                        SW_HIDE
+                    },
+                );
+            }
         }
-        .ok()
-        .filter(|h| !h.0.is_null())
+
+        /// Direct port of `CTaskBarDlg::ShowInfo` + `CalculateWindowSize` + `AdjustWindowPos`.
+        pub fn render(&mut self, cfg: &AppConfig, snap: &MonitorSnapshot, plugins: &PluginManager) {
+            if !cfg.taskbar.enabled {
+                self.set_visible(false);
+                return;
+            }
+            // SAFETY: Check taskbar HWND is still alive (e.g., explorer restart).
+            if self.taskbar_hwnd.0.is_null() || !unsafe { IsWindow(self.taskbar_hwnd) }.as_bool() {
+                self.attach_to_taskbar(cfg);
+            }
+            if self.taskbar_hwnd.0.is_null() {
+                return;
+            }
+
+            let dpi = get_window_dpi(self.taskbar_hwnd);
+            self.ensure_font(cfg, dpi);
+
+            let mut rc_tb = RECT::default();
+            // SAFETY: Querying taskbar bounding rect.
+            if unsafe { GetWindowRect(self.taskbar_hwnd, &mut rc_tb) }.is_err() {
+                return;
+            }
+            let tb_w = (rc_tb.right - rc_tb.left).max(1);
+            let tb_h = (rc_tb.bottom - rc_tb.top).max(1);
+            if !self.is_win11 {
+                self.taskbar_on_top_or_bottom = tb_w >= tb_h;
+            }
+
+            // 1. Exact upstream layout & width measurement
+            self.layout = calculate_taskbar_layout(
+                cfg,
+                plugins,
+                self.font,
+                dpi,
+                snap.system.memory_total_bytes,
+                self.taskbar_on_top_or_bottom,
+                tb_w,
+            );
+
+            let w = self.layout.window_width;
+            let h = self.layout.window_height;
+
+            // 2. Position window inside taskbar (exact port of Win11TaskbarDlg / ClassicalTaskbarDlg)
+            self.adjust_taskbar_pos(cfg, dpi, rc_tb, w, h);
+
+            // 3. Allocate/resize 32-bit layered surface
+            if self.surface.as_ref().is_none_or(|s| s.width() != w || s.height() != h) {
+                self.surface = LayeredSurface::new(w, h);
+            }
+
+            // 4. Push usage history samples before borrowing surface mutably
+            let is_light = is_system_light_theme();
+            let graph_color = compute_usage_graph_color(
+                cfg.taskbar.status_bar_color,
+                cfg.taskbar.graph_color_following_system,
+                windows_theme_color(),
+                is_light,
+            );
+            let items_snapshot = self.layout.items.clone();
+            let mut plugin_rects = Vec::new();
+
+            for item in &items_snapshot {
+                let rw = (item.rect.right - item.rect.left).max(1) as usize;
+                match &item.key {
+                    TaskbarItemKey::Builtin(di) => {
+                        if let Some(pct) = figure_percent_for(*di, snap, cfg)
+                            && should_draw_graph_for(*di, cfg)
+                            && cfg.taskbar.cm_graph_type
+                        {
+                            self.history.push_sample(item.key.clone(), pct, rw);
+                        }
+                    }
+                    TaskbarItemKey::Plugin(pid) => {
+                        plugin_rects.push((pid.clone(), item.rect));
+                        if cfg.taskbar.show_status_bar
+                            && cfg.taskbar.cm_graph_type
+                            && let Some(entry) = plugins.find_item_by_id(pid)
+                            && let Some(val) = entry.resource_usage_graph_value()
+                        {
+                            let pct = (val * 100.0).round() as i32;
+                            self.history.push_sample(item.key.clone(), pct, rw);
+                        }
+                    }
+                }
+            }
+
+            let Some(surface) = self.surface.as_mut() else {
+                return;
+            };
+
+            if cfg.taskbar.transparent_bg {
+                surface.clear_transparent(true);
+            } else {
+                surface.fill_solid(cfg.taskbar.back_color, 255);
+            }
+
+            // 5. Render each item (exact port of DrawDisplayItem & DrawPluginItem)
+            for item in &items_snapshot {
+                match &item.key {
+                    TaskbarItemKey::Builtin(di) => {
+                        draw_builtin_item(
+                            surface,
+                            self.font,
+                            *di,
+                            item,
+                            cfg,
+                            snap,
+                            &self.history,
+                            graph_color,
+                        );
+                    }
+                    TaskbarItemKey::Plugin(pid) => {
+                        draw_plugin_item(
+                            surface,
+                            self.font,
+                            pid,
+                            item,
+                            cfg,
+                            plugins,
+                            &self.history,
+                            graph_color,
+                            is_light,
+                        );
+                    }
+                }
+            }
+
+            let _ = BRIDGE.try_with(|b| {
+                if let Ok(mut g) = b.try_borrow_mut() {
+                    g.plugin_rects = plugin_rects;
+                }
+            });
+
+            let _ = surface.present(self.hwnd, 255);
+            self.set_visible(true);
+
+            // 6. Update mouse tooltip (exact port of CTaskBarDlg::GetMouseTipsInfo)
+            if cfg.taskbar.public.show_tool_tip {
+                let tip = build_taskbar_tooltip(cfg, snap, plugins);
+                update_tooltip_text(self.tooltip_hwnd, self.hwnd, &tip);
+            } else {
+                update_tooltip_text(self.tooltip_hwnd, self.hwnd, "");
+            }
+        }
+
+        fn adjust_taskbar_pos(&mut self, cfg: &AppConfig, dpi: i32, rc_tb: RECT, w: i32, h: i32) {
+            let tb = &cfg.taskbar;
+            let tb_w = rc_tb.right - rc_tb.left;
+            let tb_h = rc_tb.bottom - rc_tb.top;
+
+            let (x, y) = if self.is_win11 {
+                // Direct port of `CWin11TaskbarDlg::AdjustTaskbarWndPos`
+                let mut rc_notify = RECT::default();
+                let mut rc_start = RECT::default();
+                // SAFETY: Reading `TrayNotifyWnd` and `Start` bounding rectangles.
+                unsafe {
+                    if !self.notify_hwnd.0.is_null() {
+                        let _ = GetWindowRect(self.notify_hwnd, &mut rc_notify);
+                    }
+                    if !self.start_hwnd.0.is_null() {
+                        let _ = GetWindowRect(self.start_hwnd, &mut rc_start);
+                    }
+                }
+                let start_left_rel = rc_start.left - rc_tb.left;
+                let start_h = rc_start.bottom - rc_start.top;
+                let notify_left_rel = if rc_notify.right > rc_notify.left {
+                    rc_notify.left - rc_tb.left
+                } else {
+                    0
+                };
+
+                let center_align = is_taskbar_center_align();
+                let widgets_shown = is_taskbar_widgets_shown();
+
+                let mut pos_x = if !tb.tbar_wnd_on_left || !center_align {
+                    let notify_x = if notify_left_rel > 0 {
+                        notify_left_rel
+                    } else if self.is_secondary {
+                        tb_w - scale_dpi(88, dpi)
+                    } else {
+                        tb_w - scale_dpi(tb.taskbar_right_space_win11, dpi)
+                    };
+                    if tb.avoid_overlap_with_widgets && widgets_shown && !center_align {
+                        notify_x - w + 2 - scale_dpi(tb.taskbar_left_space_win11, dpi)
+                    } else {
+                        notify_x - w + 2
+                    }
+                } else if tb.tbar_wnd_snap && start_left_rel > w + 4 {
+                    start_left_rel - w - 2
+                } else if widgets_shown {
+                    2 + scale_dpi(tb.taskbar_left_space_win11, dpi)
+                } else {
+                    2
+                };
+
+                pos_x += scale_dpi(tb.window_offset_left, dpi);
+                let pos_y = if start_h > 0 && start_h <= tb_h {
+                    (start_h - h) / 2 + (tb_h - start_h) + scale_dpi(tb.window_offset_top, dpi)
+                } else {
+                    (tb_h - h) / 2 + scale_dpi(tb.window_offset_top, dpi)
+                };
+                (pos_x, pos_y)
+            } else {
+                // Direct port of `CClassicalTaskbarDlg::AdjustTaskbarWndPos`
+                let mut rc_min = RECT::default();
+                let mut rc_bar = RECT::default();
+                // SAFETY: Reading classic taskbar bar and minimized task list rects.
+                unsafe {
+                    if !self.min_hwnd.0.is_null() {
+                        let _ = GetWindowRect(self.min_hwnd, &mut rc_min);
+                    }
+                    if !self.bar_hwnd.0.is_null() {
+                        let _ = GetWindowRect(self.bar_hwnd, &mut rc_bar);
+                    }
+                }
+                let bar_w = rc_bar.right - rc_bar.left;
+                let bar_h = rc_bar.bottom - rc_bar.top;
+                let min_w = rc_min.right - rc_min.left;
+                let min_h = rc_min.bottom - rc_min.top;
+
+                if self.taskbar_on_top_or_bottom && min_w > w && bar_w > 0 {
+                    if self.min_orig_rect.is_none() {
+                        self.min_orig_rect = Some(rc_min);
+                        self.min_left_space = rc_min.left - rc_bar.left;
+                        self.min_top_space = rc_min.top - rc_bar.top;
+                    }
+                    let px = if !tb.tbar_wnd_on_left {
+                        // SAFETY: Shrinking classic task list to reserve right-side slot.
+                        let _ = unsafe {
+                            MoveWindow(self.min_hwnd, self.min_left_space, 0, min_w - w, min_h, true)
+                        };
+                        self.min_left_space + min_w - w + 2
+                    } else {
+                        // SAFETY: Shifting classic task list to reserve left-side slot.
+                        let _ = unsafe {
+                            MoveWindow(
+                                self.min_hwnd,
+                                self.min_left_space + w,
+                                0,
+                                min_w - w,
+                                min_h,
+                                true,
+                            )
+                        };
+                        self.min_left_space
+                    };
+                    (px, (bar_h - h) / 2 + scale_dpi(tb.window_offset_top, dpi))
+                } else {
+                    ((tb_w - w - 8).max(2), (tb_h - h) / 2)
+                }
+            };
+
+            if x != self.last_x || y != self.last_y || w != self.last_w || h != self.last_h {
+                // SAFETY: Positioning our taskbar child window at HWND_TOP so XAML doesn't occlude it.
+                let _ = unsafe { SetWindowPos(self.hwnd, HWND_TOP, x, y, w, h, SWP_NOACTIVATE) };
+                self.last_x = x;
+                self.last_y = y;
+                self.last_w = w;
+                self.last_h = h;
+            }
+        }
+
+        fn reset_classical_taskbar(&mut self) {
+            if let Some(orig) = self.min_orig_rect.take()
+                && !self.min_hwnd.0.is_null()
+            {
+                let w = orig.right - orig.left;
+                let h = orig.bottom - orig.top;
+                // SAFETY: Restoring classic taskbar `MSTaskSwWClass` geometry on close/reattach.
+                let _ = unsafe {
+                    if self.taskbar_on_top_or_bottom {
+                        MoveWindow(self.min_hwnd, self.min_left_space, 0, w, h, true)
+                    } else {
+                        MoveWindow(self.min_hwnd, 0, self.min_top_space, w, h, true)
+                    }
+                };
+            }
+        }
+
+        fn ensure_font(&mut self, cfg: &AppConfig, dpi: i32) {
+            let f = &cfg.taskbar.public.font;
+            let key = format!(
+                "{}|{}|{}|{}|{}|{}|{}",
+                f.name, f.size, f.bold, f.italic, f.underline, f.strike_out, dpi
+            );
+            if self.cached_font_key != key || self.font.0.is_null() {
+                delete_font(self.font);
+                self.font = create_font_from_info(f, dpi);
+                self.cached_font_key = key;
+            }
+        }
     }
 
-    fn base_column_width_px(item: DisplayItem) -> i32 {
-        match item {
-            DisplayItem::Upload
-            | DisplayItem::Download
-            | DisplayItem::TotalSpeed
-            | DisplayItem::TodayTraffic => 90,
-            DisplayItem::CpuFreq => 84,
+    impl Drop for TaskbarWindow {
+        fn drop(&mut self) {
+            self.reset_classical_taskbar();
+            delete_font(self.font);
+            if !self.tooltip_hwnd.0.is_null() {
+                // SAFETY: Destroying owned tooltip window.
+                let _ = unsafe { DestroyWindow(self.tooltip_hwnd) };
+            }
+            if !self.hwnd.0.is_null() {
+                // SAFETY: Destroying owned taskbar window.
+                let _ = unsafe { DestroyWindow(self.hwnd) };
+            }
+        }
+    }
+
+    fn find_taskbar_handle(cfg: &AppConfig) -> (HWND, bool) {
+        if cfg.taskbar.show_taskbar_wnd_in_secondary_display && is_taskbar_showing_in_all_displays() {
+            let secs = secondary_taskbar_handles();
+            if !secs.is_empty() {
+                let idx = cfg.taskbar.secondary_display_index.min(secs.len() - 1);
+                if !secs[idx].0.is_null() {
+                    return (secs[idx], true);
+                }
+            }
+        }
+        let tray_cls = to_wide("Shell_TrayWnd");
+        // SAFETY: Finding primary Windows taskbar window.
+        let hwnd = unsafe { FindWindowW(PCWSTR(tray_cls.as_ptr()), PCWSTR::null()) }.unwrap_or_default();
+        (hwnd, false)
+    }
+
+    fn should_draw_graph_for(di: DisplayItem, cfg: &AppConfig) -> bool {
+        match di {
+            DisplayItem::Upload | DisplayItem::Download | DisplayItem::TotalSpeed => {
+                cfg.taskbar.show_netspeed_figure
+            }
             DisplayItem::Cpu
             | DisplayItem::Memory
             | DisplayItem::GpuUsage
-            | DisplayItem::HddUsage => 74,
-            DisplayItem::CpuTemp
+            | DisplayItem::CpuTemp
             | DisplayItem::GpuTemp
             | DisplayItem::HddTemp
-            | DisplayItem::MainBoardTemp => 72,
+            | DisplayItem::MainBoardTemp
+            | DisplayItem::HddUsage => cfg.taskbar.show_status_bar,
+            DisplayItem::CpuFreq | DisplayItem::TodayTraffic => false,
         }
     }
 
-    fn base_label_width_px(item: DisplayItem) -> i32 {
-        match item {
-            DisplayItem::Upload | DisplayItem::Download | DisplayItem::TotalSpeed => 18,
-            DisplayItem::Cpu | DisplayItem::GpuUsage => 32,
-            DisplayItem::Memory | DisplayItem::HddUsage | DisplayItem::TodayTraffic => 34,
-            DisplayItem::CpuFreq => 34,
-            DisplayItem::CpuTemp
-            | DisplayItem::GpuTemp
-            | DisplayItem::HddTemp
-            | DisplayItem::MainBoardTemp => 32,
-        }
+    fn figure_percent_for(di: DisplayItem, snap: &MonitorSnapshot, cfg: &AppConfig) -> Option<i32> {
+        let max_b = cfg.taskbar.netspeed_figure_max_bytes();
+        let val = match di {
+            DisplayItem::Cpu => snap.system.cpu_percent.round() as i32,
+            DisplayItem::Memory => snap.system.memory_percent.round() as i32,
+            DisplayItem::GpuUsage => snap.gpu_percent().round() as i32,
+            DisplayItem::HddUsage => snap.hardware.disk_percent.round() as i32,
+            DisplayItem::CpuTemp => snap.temperatures.cpu_c?.round() as i32,
+            DisplayItem::GpuTemp => snap.temperatures.gpu_c?.round() as i32,
+            DisplayItem::HddTemp => snap.temperatures.hdd_c?.round() as i32,
+            DisplayItem::MainBoardTemp => snap.temperatures.mainboard_c?.round() as i32,
+            DisplayItem::Upload => calculate_netspeed_percent(snap.up_speed_bps, max_b),
+            DisplayItem::Download => calculate_netspeed_percent(snap.down_speed_bps, max_b),
+            DisplayItem::TotalSpeed => {
+                calculate_netspeed_percent(snap.up_speed_bps + snap.down_speed_bps, max_b)
+            }
+            DisplayItem::CpuFreq | DisplayItem::TodayTraffic => return None,
+        };
+        Some(val.clamp(0, 100))
     }
 
-    fn taskbar_label(cfg: &AppConfig, item: DisplayItem) -> String {
-        if let Some(custom) = cfg.general.custom_labels.get(item.xml_node_name())
-            && !custom.is_empty()
+    #[allow(clippy::too_many_arguments)]
+    fn draw_builtin_item(
+        surface: &mut LayeredSurface,
+        font: HFONT,
+        di: DisplayItem,
+        measured: &MeasuredTaskbarItem,
+        cfg: &AppConfig,
+        snap: &MonitorSnapshot,
+        history: &UsageHistoryBuffer,
+        graph_color: u32,
+    ) {
+        let rect = measured.rect;
+        let colors = cfg.taskbar.colors_for(di);
+
+        // Background status bar or scrolling history graph (exact port of TryDrawStatusBar / TryDrawGraph)
+        if should_draw_graph_for(di, cfg)
+            && let Some(pct) = figure_percent_for(di, snap, cfg)
         {
-            return custom.clone();
-        }
-        match item {
-            DisplayItem::Upload => "↑:".to_owned(),
-            DisplayItem::Download => "↓:".to_owned(),
-            DisplayItem::TotalSpeed => "↕:".to_owned(),
-            DisplayItem::TodayTraffic => "今日:".to_owned(),
-            DisplayItem::Cpu => "CPU:".to_owned(),
-            DisplayItem::Memory => "内存:".to_owned(),
-            DisplayItem::GpuUsage => "GPU:".to_owned(),
-            DisplayItem::HddUsage => "硬盘:".to_owned(),
-            DisplayItem::CpuFreq => "主频:".to_owned(),
-            DisplayItem::CpuTemp => "C温:".to_owned(),
-            DisplayItem::GpuTemp => "G温:".to_owned(),
-            DisplayItem::HddTemp => "盘温:".to_owned(),
-            DisplayItem::MainBoardTemp => "板温:".to_owned(),
-        }
-    }
-
-    fn compute_desired_width(hwnd: HWND, cfg: &AppConfig) -> i32 {
-        let dpi = get_window_dpi(hwnd);
-        let pad_x = scale_dpi(6, dpi);
-        let col_gap = scale_dpi(8, dpi);
-        let items = cfg.taskbar.active_builtin_items(cfg.general.swap_up_down);
-
-        let mut width = pad_x * 2;
-        if cfg.taskbar.horizontal_arrange {
-            for (idx, item) in items.iter().enumerate() {
-                if idx > 0 {
-                    width += col_gap;
-                }
-                width += scale_dpi(base_column_width_px(*item), dpi);
-            }
-        } else {
-            let mut idx = 0;
-            while idx < items.len() {
-                if idx > 0 {
-                    width += col_gap;
-                }
-                let w0 = base_column_width_px(items[idx]);
-                let w1 = items
-                    .get(idx + 1)
-                    .map(|it| base_column_width_px(*it))
-                    .unwrap_or(0);
-                width += scale_dpi(w0.max(w1), dpi);
-                idx += 2;
-            }
+            draw_usage_visual(
+                surface,
+                rect,
+                pct,
+                &measured.key,
+                cfg,
+                history,
+                graph_color,
+            );
         }
 
-        if cfg.taskbar.show_plugins {
-            let plugin_w: i32 = with_controller(|ctrl| {
-                let mut total = 0;
-                let mut text_pair_count = 0;
-                let mut max_text_col_w = scale_dpi(86, dpi);
-                for item in &ctrl.plugin_manager.items {
-                    if item.is_custom_draw() || item.is_double_line_exclusive() {
-                        let w = item
-                            .item_width(std::ptr::null_mut(), dpi)
-                            .max(scale_dpi(60, dpi));
-                        total += w + col_gap;
-                    } else {
-                        let sample_chars =
-                            item.label_text().chars().count() + item.sample_text().chars().count();
-                        let estimated_w =
-                            scale_dpi(((sample_chars as i32) * 7 + 16).clamp(80, 140), dpi);
-                        max_text_col_w = max_text_col_w.max(estimated_w);
-                        text_pair_count += 1;
-                    }
-                }
-                let text_cols = (text_pair_count + 1) / 2;
-                total + text_cols * (max_text_col_w + col_gap)
-            })
-            .unwrap_or(0);
-            if plugin_w > 0 {
-                width += col_gap + plugin_w;
-            }
-        }
+        let (rect_label, rect_value) = split_label_value_rects(
+            rect,
+            measured.label_width,
+            measured.is_double_line,
+        );
 
-        width.max(scale_dpi(96, dpi))
-    }
-
-    fn reposition_in_taskbar(hwnd: HWND, cfg: &AppConfig) {
-        let Some(shell_tray) = find_taskbar_hwnd() else {
-            return;
-        };
-        let mut tray_rect = RECT::default();
-        // SAFETY: Reads screen bounds of `Shell_TrayWnd`.
-        if unsafe { GetWindowRect(shell_tray, &mut tray_rect) }.is_err() {
-            return;
-        }
-
-        let dpi = get_window_dpi(shell_tray);
-        let taskbar_w = (tray_rect.right - tray_rect.left).max(200);
-        let taskbar_h = (tray_rect.bottom - tray_rect.top).max(32);
-        let desired_w = compute_desired_width(hwnd, cfg).min((taskbar_w * 3 / 5).max(120));
-        let desired_h = (taskbar_h - scale_dpi(4, dpi)).max(scale_dpi(28, dpi));
-        let top = (taskbar_h - desired_h) / 2;
-
-        let margin_gap = scale_dpi(if is_windows_11() { 8 } else { 4 }, dpi);
-        let fallback_right_space = scale_dpi(cfg.taskbar.win11_right_margin_px, dpi);
-
-        let left = if cfg.taskbar.position_on_left {
-            let widgets_reserve = if is_windows_11() {
-                scale_dpi(160, dpi)
+        let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+        if measured.label_width > 0 {
+            let label = cfg.taskbar.public.label_for(di, false);
+            let l_align = if measured.is_double_line {
+                DT_CENTER
             } else {
-                scale_dpi(6, dpi)
+                DT_LEFT
             };
-            if let Some(start_hwnd) = find_child_by_class(shell_tray, "Start") {
-                let mut start_rect = RECT::default();
-                // SAFETY: Reads Start button rect inside `Shell_TrayWnd`.
-                if unsafe { GetWindowRect(start_hwnd, &mut start_rect) }.is_ok() {
-                    let start_left_rel = start_rect.left - tray_rect.left;
-                    if start_left_rel > desired_w + widgets_reserve + margin_gap {
-                        widgets_reserve
-                    } else if start_left_rel > desired_w + margin_gap * 2 {
-                        margin_gap
-                    } else {
-                        compute_right_anchor(
-                            shell_tray,
-                            tray_rect,
-                            taskbar_w,
-                            desired_w,
-                            margin_gap,
-                            fallback_right_space,
-                        )
-                    }
-                } else {
-                    widgets_reserve
-                }
-            } else {
-                widgets_reserve
-            }
+            surface.draw_text_alpha(font, &label, rect_label, colors.label, base | l_align);
+        }
+
+        let val_text = format_item_value_for(di, snap, cfg, false);
+        let v_align = if measured.is_double_line {
+            DT_CENTER
+        } else if cfg.taskbar.value_right_align {
+            DT_RIGHT
         } else {
-            compute_right_anchor(
-                shell_tray,
-                tray_rect,
-                taskbar_w,
-                desired_w,
-                margin_gap,
-                fallback_right_space,
-            )
+            DT_LEFT
         };
+        surface.draw_text_alpha(font, &val_text, rect_value, colors.value, base | v_align);
+    }
 
-        let clamped_left = left.clamp(4, (taskbar_w - desired_w - 4).max(4));
+    #[allow(clippy::too_many_arguments)]
+    fn draw_plugin_item(
+        surface: &mut LayeredSurface,
+        font: HFONT,
+        pid: &str,
+        measured: &MeasuredTaskbarItem,
+        cfg: &AppConfig,
+        plugins: &PluginManager,
+        history: &UsageHistoryBuffer,
+        graph_color: u32,
+        is_light: bool,
+    ) {
+        let Some(entry) = plugins.find_item_by_id(pid) else {
+            return;
+        };
+        let rect = measured.rect;
+        if cfg.taskbar.show_status_bar
+            && let Some(val) = entry.resource_usage_graph_value()
+        {
+            let pct = (val * 100.0).round().clamp(0.0, 100.0) as i32;
+            draw_usage_visual(
+                surface,
+                rect,
+                pct,
+                &measured.key,
+                cfg,
+                history,
+                graph_color,
+            );
+        }
 
-        // SAFETY: Positions widget at top of Z-order inside `Shell_TrayWnd` without focus.
-        unsafe {
-            let _ = SetWindowPos(
-                hwnd,
-                HWND_TOP,
-                clamped_left,
-                top,
-                desired_w,
-                desired_h,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        let colors = cfg.taskbar.primary_colors();
+        plugins.notify_draw_colors(colors.label, colors.value, true);
+
+        if entry.is_custom_draw() {
+            let dark_mode = !is_light;
+            let dc = surface.dc();
+            let w = rect.right - rect.left;
+            let h = rect.bottom - rect.top;
+            // SAFETY: Invoking plugin `DrawItem` onto memory DC with active font and color.
+            unsafe {
+                let old = SelectObject(dc, font);
+                SetBkMode(dc, TRANSPARENT);
+                SetTextColor(dc, COLORREF(colors.value));
+                entry.draw_custom(dc.0, rect.left, rect.top, w, h, dark_mode);
+                SelectObject(dc, old);
+            }
+            surface.restore_opaque_alpha_in_rect(rect.left, rect.top, w, h);
+        } else {
+            let (rect_label, rect_value) =
+                split_label_value_rects(rect, measured.label_width, measured.is_double_line);
+            let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+            if measured.label_width > 0 {
+                let label = cfg.taskbar.public.plugin_label_for(pid, &entry.label_text());
+                let l_align = if measured.is_double_line {
+                    DT_CENTER
+                } else {
+                    DT_LEFT
+                };
+                surface.draw_text_alpha(font, &label, rect_label, colors.label, base | l_align);
+            }
+            let v_align = if measured.is_double_line {
+                DT_CENTER
+            } else if cfg.taskbar.value_right_align {
+                DT_RIGHT
+            } else {
+                DT_LEFT
+            };
+            surface.draw_text_alpha(
+                font,
+                &entry.value_text(),
+                rect_value,
+                colors.value,
+                base | v_align,
             );
         }
     }
 
-    fn compute_right_anchor(
-        shell_tray: HWND,
-        tray_rect: RECT,
-        taskbar_w: i32,
-        desired_w: i32,
-        margin_gap: i32,
-        fallback_right_space: i32,
-    ) -> i32 {
-        if let Some(notify_hwnd) = find_child_by_class(shell_tray, "TrayNotifyWnd") {
-            let mut notify_rect = RECT::default();
-            // SAFETY: Reads screen bounds of `TrayNotifyWnd`.
-            if unsafe { GetWindowRect(notify_hwnd, &mut notify_rect) }.is_ok() {
-                let notify_w = notify_rect.right - notify_rect.left;
-                let notify_left_rel = notify_rect.left - tray_rect.left;
-                if notify_w > 16 && notify_left_rel > 80 {
-                    return notify_left_rel - desired_w - margin_gap;
-                }
-            }
-        }
-        taskbar_w - fallback_right_space - desired_w
-    }
-
-    /// Original TrafficMonitor Preset 2 (dark taskbar) & Preset 3 (light taskbar) color palettes.
-    fn item_colors(
-        item: DisplayItem,
-        snap: &MonitorSnapshot,
+    fn draw_usage_visual(
+        surface: &mut LayeredSurface,
+        rect: RECT,
+        pct: i32,
+        key: &TaskbarItemKey,
         cfg: &AppConfig,
-        use_light: bool,
-        base_text: u32,
-    ) -> (u32, u32) {
-        let warn_red = if use_light { 0x001C_1CB9 } else { 0x0066_66FF };
-        let high_temp = match item {
-            DisplayItem::CpuTemp => snap.temperatures.cpu_c.is_some_and(|t| t >= 80.0),
-            DisplayItem::GpuTemp => snap.temperatures.gpu_c.is_some_and(|t| t >= 80.0),
-            DisplayItem::HddTemp => snap.temperatures.hdd_c.is_some_and(|t| t >= 60.0),
-            DisplayItem::MainBoardTemp => snap.temperatures.mainboard_c.is_some_and(|t| t >= 75.0),
-            _ => false,
-        };
-        if !cfg.taskbar.colorful_items {
-            return (base_text, if high_temp { warn_red } else { base_text });
+        history: &UsageHistoryBuffer,
+        graph_color: u32,
+    ) {
+        let w = rect.right - rect.left;
+        let h = rect.bottom - rect.top;
+        if w <= 0 || h <= 0 {
+            return;
         }
-
-        // Matches TrafficMonitor TaskbarDefaultStyle Preset 2 (dark) / Preset 3 (light):
-        // colored label + crisp white/black value.
-        let label_col = match item {
-            DisplayItem::Upload => {
-                if use_light {
-                    0x0000_7CD5
-                } else {
-                    0x0045_CD77
+        let bar_alpha = if cfg.taskbar.transparent_bg { 170 } else { 255 };
+        if cfg.taskbar.show_graph_dashed_box {
+            surface.draw_dashed_rect(rect, graph_color, bar_alpha);
+        }
+        if cfg.taskbar.cm_graph_type {
+            // Direct port of `CTaskBarDlg::TryDrawGraph`
+            if let Some(list) = history.history_for(key) {
+                for (i, &val) in list.iter().enumerate() {
+                    if i == 0 {
+                        continue;
+                    }
+                    let col = i as i32;
+                    if col >= w {
+                        break;
+                    }
+                    let clamped = val.clamp(0, 100);
+                    let line_h = clamped * h / 100;
+                    surface.draw_vertical_bar(rect.right - col, rect.bottom, line_h, graph_color, bar_alpha);
                 }
             }
-            DisplayItem::Download => {
-                if use_light {
-                    0x0026_A700
-                } else {
-                    0x004D_F005
-                }
-            }
-            DisplayItem::Cpu => {
-                if use_light {
-                    0x00D3_6E01
-                } else {
-                    0x00FD_C933
-                }
-            }
-            DisplayItem::Memory => {
-                if use_light {
-                    0x00DB_05D7
-                } else {
-                    0x00FB_AC54
-                }
-            }
-            DisplayItem::GpuUsage => {
-                if use_light {
-                    0x0011_7B93
-                } else {
-                    0x00DE_CBFF
-                }
-            }
-            DisplayItem::HddUsage => {
-                if use_light {
-                    0x0042_0B9C
-                } else {
-                    0x00FF_BFA0
-                }
-            }
-            DisplayItem::CpuTemp | DisplayItem::GpuTemp => {
-                if use_light {
-                    0x0002_8E50
-                } else {
-                    0x00CC_D9AE
-                }
-            }
-            _ => base_text,
-        };
-        (label_col, if high_temp { warn_red } else { base_text })
-    }
-
-    fn item_usage_percent(item: DisplayItem, snap: &MonitorSnapshot) -> Option<f32> {
-        match item {
-            DisplayItem::Cpu => Some(snap.system.cpu_percent),
-            DisplayItem::Memory => Some(snap.system.memory_percent),
-            DisplayItem::GpuUsage => Some(snap.gpu_percent()),
-            DisplayItem::HddUsage => Some(snap.hardware.disk_percent),
-            DisplayItem::CpuTemp => snap
-                .temperatures
-                .cpu_c
-                .map(|c| ((c - 25.0) / 75.0 * 100.0).clamp(0.0, 100.0)),
-            DisplayItem::GpuTemp => snap
-                .temperatures
-                .gpu_c
-                .map(|c| ((c - 25.0) / 75.0 * 100.0).clamp(0.0, 100.0)),
-            DisplayItem::HddTemp => snap
-                .temperatures
-                .hdd_c
-                .map(|c| ((c - 20.0) / 50.0 * 100.0).clamp(0.0, 100.0)),
-            DisplayItem::MainBoardTemp => snap
-                .temperatures
-                .mainboard_c
-                .map(|c| ((c - 20.0) / 65.0 * 100.0).clamp(0.0, 100.0)),
-            _ => None,
+        } else {
+            // Direct port of `CTaskBarDlg::TryDrawStatusBar`
+            let fill_w = (w * pct.clamp(0, 100)) / 100;
+            surface.fill_rect_alpha(rect.left, rect.top, fill_w, h, graph_color, bar_alpha);
         }
     }
 
-    fn route_mouse_to_plugin(hwnd: HWND, ev_type: i32, lparam: LPARAM) -> bool {
-        let x = (lparam.0 & 0xFFFF) as i16 as i32;
-        let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-        let hit_id = PLUGIN_HIT_RECTS.with(|cell| {
-            cell.try_borrow().ok().and_then(|list| {
-                list.iter()
-                    .find(|h| {
-                        x >= h.rect.left
-                            && x <= h.rect.right
-                            && y >= h.rect.top
-                            && y <= h.rect.bottom
-                    })
-                    .map(|h| h.item_id.clone())
+    fn split_label_value_rects(rect: RECT, label_width: i32, vertical: bool) -> (RECT, RECT) {
+        let mut r_label = rect;
+        let mut r_value = rect;
+        if !vertical {
+            r_label.right = r_label.left + label_width;
+            r_value.left = r_label.right;
+        } else if label_width != 0 {
+            let mid = rect.top + (rect.bottom - rect.top) / 2;
+            r_label.bottom = mid;
+            r_value.top = mid;
+        }
+        (r_label, r_value)
+    }
+
+    /// Direct port of `CTaskBarDlg::GetMouseTipsInfo`.
+    fn build_taskbar_tooltip(
+        cfg: &AppConfig,
+        snap: &MonitorSnapshot,
+        plugins: &PluginManager,
+    ) -> String {
+        let tb = &cfg.taskbar;
+        let p = &tb.public;
+        let unit = p.speed_unit_base();
+        let mut s = format!(
+            "{}: {}\r\n ({}: {}/{}: {})",
+            load_text("IDS_TRAFFIC_USED_TODAY"),
+            format_bytes(snap.traffic_summary.today.total_bytes()),
+            load_text("IDS_UPLOAD"),
+            format_bytes(snap.traffic_summary.today.upload_bytes),
+            load_text("IDS_DOWNLOAD"),
+            format_bytes(snap.traffic_summary.today.download_bytes),
+        );
+        if !tb.display_items.contains(&DisplayItem::Upload) {
+            s.push_str(&format!(
+                "\r\n{}: {}",
+                load_text("IDS_UPLOAD"),
+                format_speed_ex(
+                    snap.up_speed_bps,
+                    unit,
+                    p.speed_unit,
+                    p.speed_short_mode,
+                    p.separate_value_unit_with_space,
+                    false,
+                )
+            ));
+        }
+        if !tb.display_items.contains(&DisplayItem::Download) {
+            s.push_str(&format!(
+                "\r\n{}: {}",
+                load_text("IDS_DOWNLOAD"),
+                format_speed_ex(
+                    snap.down_speed_bps,
+                    unit,
+                    p.speed_unit,
+                    p.speed_short_mode,
+                    p.separate_value_unit_with_space,
+                    false,
+                )
+            ));
+        }
+        if !tb.display_items.contains(&DisplayItem::Cpu) {
+            s.push_str(&format!(
+                "\r\n{}: {:.0} %",
+                load_text("IDS_CPU_USAGE"),
+                snap.system.cpu_percent
+            ));
+        }
+        if !tb.display_items.contains(&DisplayItem::Memory) {
+            s.push_str(&format!(
+                "\r\n{}: {}/{} ({:.0} %)",
+                load_text("IDS_MEMORY_USAGE"),
+                format_bytes(snap.system.memory_used_bytes),
+                format_bytes(snap.system.memory_total_bytes),
+                snap.system.memory_percent
+            ));
+        } else {
+            s.push_str(&format!(
+                "\r\n{}: {}/{}",
+                load_text("IDS_MEMORY_USAGE"),
+                format_bytes(snap.system.memory_used_bytes),
+                format_bytes(snap.system.memory_total_bytes),
+            ));
+        }
+        if !tb.display_items.contains(&DisplayItem::GpuUsage) && snap.gpu_percent() >= 0.0 {
+            s.push_str(&format!(
+                "\r\n{}: {:.0} %",
+                load_text("IDS_GPU_USAGE"),
+                snap.gpu_percent()
+            ));
+        }
+        if !tb.display_items.contains(&DisplayItem::CpuTemp)
+            && snap.temperatures.cpu_c.is_some()
+        {
+            s.push_str(&format!(
+                "\r\n{}: {}",
+                load_text("IDS_CPU_TEMPERATURE"),
+                format_item_value_for(DisplayItem::CpuTemp, snap, cfg, false)
+            ));
+        }
+        if !tb.display_items.contains(&DisplayItem::GpuTemp)
+            && snap.temperatures.gpu_c.is_some()
+        {
+            s.push_str(&format!(
+                "\r\n{}: {}",
+                load_text("IDS_GPU_TEMPERATURE"),
+                format_item_value_for(DisplayItem::GpuTemp, snap, cfg, false)
+            ));
+        }
+        if !tb.display_items.contains(&DisplayItem::HddUsage) && snap.hardware.disk_percent >= 0.0 {
+            s.push_str(&format!(
+                "\r\n{}: {:.0} %",
+                load_text("IDS_HDD_USAGE"),
+                snap.hardware.disk_percent
+            ));
+        }
+        for line in plugins.collect_tooltips() {
+            s.push_str("\r\n");
+            s.push_str(&line);
+        }
+        s
+    }
+
+    fn create_tooltip(owner: HWND) -> HWND {
+        // SAFETY: Standard Win32 tooltip bound to taskbar window.
+        unsafe {
+            let tt = CreateWindowExW(
+                WS_EX_TOPMOST,
+                TOOLTIPS_CLASSW,
+                PCWSTR::null(),
+                WS_POPUP
+                    | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
+                        TTS_ALWAYSTIP | TTS_NOPREFIX,
+                    ),
+                0,
+                0,
+                0,
+                0,
+                owner,
+                None,
+                current_module(),
+                None,
+            )
+            .unwrap_or_default();
+            if !tt.0.is_null() {
+                let _ = SendMessageW(tt, TTM_SETMAXTIPWIDTH, WPARAM(0), LPARAM(600));
+                let mut empty = to_wide("");
+                let ti = TTTOOLINFOW {
+                    cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+                    uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+                    hwnd: owner,
+                    uId: owner.0 as usize,
+                    lpszText: windows::core::PWSTR(empty.as_mut_ptr()),
+                    ..Default::default()
+                };
+                let _ = SendMessageW(
+                    tt,
+                    TTM_ADDTOOLW,
+                    WPARAM(0),
+                    LPARAM((&ti as *const TTTOOLINFOW) as isize),
+                );
+            }
+            tt
+        }
+    }
+
+    fn update_tooltip_text(tt: HWND, owner: HWND, text: &str) {
+        if tt.0.is_null() {
+            return;
+        }
+        let mut wide = to_wide(text);
+        let ti = TTTOOLINFOW {
+            cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+            uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+            hwnd: owner,
+            uId: owner.0 as usize,
+            lpszText: windows::core::PWSTR(wide.as_mut_ptr()),
+            ..Default::default()
+        };
+        // SAFETY: Synchronous tooltip text update.
+        unsafe {
+            let _ = SendMessageW(
+                tt,
+                TTM_UPDATETIPTEXTW,
+                WPARAM(0),
+                LPARAM((&ti as *const TTTOOLINFOW) as isize),
+            );
+        }
+    }
+
+    fn hit_test_plugin(x: i32, y: i32) -> Option<String> {
+        BRIDGE
+            .try_with(|b| {
+                b.try_borrow().ok().and_then(|g| {
+                    g.plugin_rects
+                        .iter()
+                        .find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+                        .map(|(id, _)| id.clone())
+                })
             })
-        });
-        let Some(item_id) = hit_id else {
-            return false;
-        };
-        with_controller(|ctrl| {
-            ctrl.plugin_manager
-                .find_item_by_id(&item_id)
-                .is_some_and(|item| item.on_mouse_event(ev_type, x, y, hwnd.0, MF_TASKBAR_WND))
-        })
-        .unwrap_or(false)
+            .ok()
+            .flatten()
     }
 
-    unsafe extern "system" fn wnd_proc(
+    unsafe extern "system" fn taskbar_wnd_proc(
         hwnd: HWND,
         msg: u32,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        let owner = BRIDGE
+            .try_with(|b| b.try_borrow().map(|g| g.owner_hwnd).unwrap_or_default())
+            .unwrap_or_default();
+
         match msg {
-            WM_ERASEBKGND => LRESULT(1),
-            WM_PAINT => {
-                let mut ps = PAINTSTRUCT::default();
-                // SAFETY: Validates paint region for layered window.
-                unsafe {
-                    let _ = BeginPaint(hwnd, &mut ps);
-                    let _ = EndPaint(hwnd, &ps);
-                }
-                render_taskbar(hwnd);
-                LRESULT(0)
-            }
-            WM_LBUTTONDOWN => {
-                let _ = route_mouse_to_plugin(hwnd, MT_LCLICKED, lparam);
-                LRESULT(0)
-            }
-            WM_RBUTTONUP => {
-                if !route_mouse_to_plugin(hwnd, MT_RCLICKED, lparam) {
-                    tray::show_context_menu(hwnd);
+            WM_LBUTTONUP => {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if let Some(pid) = hit_test_plugin(x, y) {
+                    let _ = BRIDGE.try_with(|b| {
+                        if let Ok(mut g) = b.try_borrow_mut() {
+                            g.last_mouse_event = Some((pid, MT_LCLICKED, x, y));
+                        }
+                    });
+                    if !owner.0.is_null() {
+                        // SAFETY: Forwarding plugin left-click to app controller.
+                        let _ = unsafe {
+                            SendMessageW(owner, WM_TASKBAR_PLUGIN_CLICK, WPARAM(MF_TASKBAR_WND as usize), LPARAM(hwnd.0 as isize))
+                        };
+                    }
                 }
                 LRESULT(0)
             }
             WM_LBUTTONDBLCLK => {
-                if !route_mouse_to_plugin(hwnd, MT_DBCLICKED, lparam)
-                    && let Some(action) = with_controller(|c| c.config.taskbar.double_click_action)
-                {
-                    execute_double_click_action(action);
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if let Some(pid) = hit_test_plugin(x, y) {
+                    let _ = BRIDGE.try_with(|b| {
+                        if let Ok(mut g) = b.try_borrow_mut() {
+                            g.last_mouse_event = Some((pid, MT_DBCLICKED, x, y));
+                        }
+                    });
+                    if !owner.0.is_null() {
+                        // SAFETY: Checking whether plugin consumed double-click.
+                        let handled = unsafe {
+                            SendMessageW(owner, WM_TASKBAR_PLUGIN_CLICK, WPARAM(MF_TASKBAR_WND as usize), LPARAM(hwnd.0 as isize))
+                        };
+                        if handled.0 != 0 {
+                            return LRESULT(0);
+                        }
+                    }
+                }
+                if !owner.0.is_null() {
+                    // SAFETY: Forwarding taskbar double-click.
+                    let _ = unsafe { SendMessageW(owner, WM_TASKBAR_DBLCLK, WPARAM(0), LPARAM(0)) };
+                }
+                LRESULT(0)
+            }
+            WM_RBUTTONUP => {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if let Some(pid) = hit_test_plugin(x, y) {
+                    let _ = BRIDGE.try_with(|b| {
+                        if let Ok(mut g) = b.try_borrow_mut() {
+                            g.last_clicked_plugin = Some(pid.clone());
+                            g.last_mouse_event = Some((pid, MT_RCLICKED, x, y));
+                        }
+                    });
+                    if !owner.0.is_null() {
+                        // SAFETY: Checking whether plugin consumed right-click.
+                        let handled = unsafe {
+                            SendMessageW(owner, WM_TASKBAR_PLUGIN_CLICK, WPARAM(MF_TASKBAR_WND as usize), LPARAM(hwnd.0 as isize))
+                        };
+                        if handled.0 != 0 {
+                            return LRESULT(0);
+                        }
+                    }
+                } else {
+                    let _ = BRIDGE.try_with(|b| {
+                        if let Ok(mut g) = b.try_borrow_mut() {
+                            g.last_clicked_plugin = None;
+                        }
+                    });
+                }
+                if !owner.0.is_null() {
+                    // SAFETY: Showing `IDR_TASK_BAR_MENU`.
+                    let _ = unsafe { SendMessageW(owner, WM_TASKBAR_RCLICK, WPARAM(0), LPARAM(0)) };
                 }
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {
                 let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-                let ev = if delta > 0 {
-                    MT_WHEEL_UP
-                } else {
-                    MT_WHEEL_DOWN
-                };
-                let _ = route_mouse_to_plugin(hwnd, ev, lparam);
+                if delta >= 120 || delta <= -120 {
+                    let mut pt = POINT {
+                        x: (lparam.0 & 0xFFFF) as i16 as i32,
+                        y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                    };
+                    // SAFETY: Screen to client conversion.
+                    let _ = unsafe { ScreenToClient(hwnd, &mut pt) };
+                    if let Some(pid) = hit_test_plugin(pt.x, pt.y) {
+                        let ev = if delta > 0 { MT_WHEEL_UP } else { MT_WHEEL_DOWN };
+                        let _ = BRIDGE.try_with(|b| {
+                            if let Ok(mut g) = b.try_borrow_mut() {
+                                g.last_mouse_event = Some((pid, ev, pt.x, pt.y));
+                            }
+                        });
+                        if !owner.0.is_null() {
+                            // SAFETY: Forwarding wheel event to plugin.
+                            let _ = unsafe {
+                                SendMessageW(owner, WM_TASKBAR_PLUGIN_CLICK, WPARAM(MF_TASKBAR_WND as usize), LPARAM(hwnd.0 as isize))
+                            };
+                        }
+                    }
+                }
                 LRESULT(0)
             }
-            _ => {
-                // SAFETY: Default window procedure.
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn draw_taskbar_cell(
-        surface: &mut LayeredSurface,
-        font: windows::Win32::Graphics::Gdi::HFONT,
-        item: DisplayItem,
-        rect: RECT,
-        dpi: i32,
-        cfg: &AppConfig,
-        snap: &MonitorSnapshot,
-        use_light: bool,
-        base_text: u32,
-        bar_track: u32,
-        bar_fill: u32,
-    ) {
-        let cell_w = rect.right - rect.left;
-        let cell_h = rect.bottom - rect.top;
-        if cell_w <= 4 || cell_h <= 4 {
-            return;
-        }
-
-        let (label_col, value_col) = item_colors(item, snap, cfg, use_light, base_text);
-        let label = taskbar_label(cfg, item);
-        let value = format_item_value(item, snap, cfg);
-
-        if cfg.taskbar.show_resource_graph
-            && let Some(pct) = item_usage_percent(item, snap)
-        {
-            let bar_h = scale_dpi(2, dpi).max(2);
-            surface.draw_bar(
-                rect.left,
-                rect.bottom - bar_h,
-                cell_w,
-                bar_h,
-                pct,
-                bar_track,
-                70,
-                if pct >= 85.0 { 0x0044_44FF } else { bar_fill },
-                190,
-            );
-        }
-
-        if cfg.taskbar.value_right_align {
-            let lbl_w = scale_dpi(base_label_width_px(item), dpi).min(cell_w / 2);
-            surface.draw_text_alpha(
-                font,
-                &label,
-                RECT {
-                    left: rect.left,
-                    top: rect.top,
-                    right: rect.left + lbl_w,
-                    bottom: rect.bottom,
-                },
-                label_col,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-            surface.draw_text_alpha(
-                font,
-                &value,
-                RECT {
-                    left: rect.left + lbl_w,
-                    top: rect.top,
-                    right: rect.right,
-                    bottom: rect.bottom,
-                },
-                value_col,
-                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-            );
-        } else {
-            let line = format!("{label} {value}");
-            surface.draw_text_alpha(
-                font,
-                &line,
-                rect,
-                value_col,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-            );
-        }
-    }
-
-    fn render_taskbar(hwnd: HWND) {
-        if hwnd.0.is_null() {
-            return;
-        }
-        let mut rect = RECT::default();
-        // SAFETY: Reads client rectangle of taskbar widget.
-        let _ = unsafe { GetClientRect(hwnd, &mut rect) };
-        let width = rect.right - rect.left;
-        let height = rect.bottom - rect.top;
-        if width <= 0 || height <= 0 {
-            return;
-        }
-        let dpi = get_window_dpi(hwnd);
-        let mut hit_rects: Vec<PluginHitRect> = Vec::new();
-
-        with_controller(|ctrl| {
-            let cfg = &ctrl.config;
-            let snap = &ctrl.monitor.latest;
-
-            let Some(mut surface) = LayeredSurface::new(width, height) else {
-                return;
-            };
-
-            let use_light = cfg.taskbar.auto_adapt_theme && is_system_light_theme();
-            let dark_mode = !use_light;
-
-            if cfg.taskbar.transparent_bg {
-                // True seamless transparency matching original TrafficMonitor taskbar.PNG
-                surface.clear_transparent(true);
-            } else {
-                surface.clear_transparent(false);
-                let panel_bg = if use_light { 0x00EE_EEEE } else { 0x0020_2020 };
-                let panel_border = if use_light { 0x00D8_D8D8 } else { 0x0034_3434 };
-                surface.fill_rounded_gradient(
-                    scale_dpi(6, dpi) as f32,
-                    panel_bg,
-                    panel_bg,
-                    panel_border,
-                    cfg.taskbar.opacity,
-                );
-            }
-
-            let text_hex = if use_light {
-                &cfg.taskbar.light_text_color
-            } else {
-                &cfg.taskbar.dark_text_color
-            };
-            let base_text =
-                parse_hex_colorref(text_hex, if use_light { 0x0000_0000 } else { 0x00FF_FFFF });
-            // Subtle status bar color matching original TaskbarDefaultStyle
-            let bar_track = if use_light { 0x00A5_A5A5 } else { 0x005A_5A5A };
-            let bar_fill = if use_light { 0x00D7_7800 } else { 0x00FF_C079 };
-
-            ctrl.plugin_manager
-                .notify_draw_colors(base_text, base_text, true);
-
-            let font_px = scale_dpi(cfg.taskbar.font_size, dpi);
-            let font = create_alpha_font(&cfg.taskbar.font_name, font_px, false);
-
-            let pad_x = scale_dpi(6, dpi);
-            let col_gap = scale_dpi(8, dpi);
-            let mid_y = height / 2;
-            let mut col_x = pad_x;
-
-            let builtin_items = cfg.taskbar.active_builtin_items(cfg.general.swap_up_down);
-
-            if cfg.taskbar.horizontal_arrange {
-                for item in &builtin_items {
-                    if col_x >= width - pad_x {
-                        break;
-                    }
-                    let col_w =
-                        scale_dpi(base_column_width_px(*item), dpi).min(width - pad_x - col_x);
-                    draw_taskbar_cell(
-                        &mut surface,
-                        font,
-                        *item,
-                        RECT {
-                            left: col_x,
-                            top: 2,
-                            right: col_x + col_w,
-                            bottom: height - 2,
-                        },
-                        dpi,
-                        cfg,
-                        snap,
-                        use_light,
-                        base_text,
-                        bar_track,
-                        bar_fill,
-                    );
-                    col_x += col_w + col_gap;
+            WM_COMMAND => {
+                if !owner.0.is_null() {
+                    // SAFETY: Forwarding commands to controller.
+                    let _ = unsafe { SendMessageW(owner, WM_COMMAND, wparam, lparam) };
                 }
-            } else {
-                let mut idx = 0;
-                while idx < builtin_items.len() && col_x < width - pad_x {
-                    let first = builtin_items[idx];
-                    let second = builtin_items.get(idx + 1).copied();
-                    let base_w = base_column_width_px(first)
-                        .max(second.map(base_column_width_px).unwrap_or(0));
-                    let col_w = scale_dpi(base_w, dpi).min(width - pad_x - col_x);
-
-                    draw_taskbar_cell(
-                        &mut surface,
-                        font,
-                        first,
-                        RECT {
-                            left: col_x,
-                            top: 1,
-                            right: col_x + col_w,
-                            bottom: mid_y,
-                        },
-                        dpi,
-                        cfg,
-                        snap,
-                        use_light,
-                        base_text,
-                        bar_track,
-                        bar_fill,
-                    );
-
-                    if let Some(sec) = second {
-                        draw_taskbar_cell(
-                            &mut surface,
-                            font,
-                            sec,
-                            RECT {
-                                left: col_x,
-                                top: mid_y,
-                                right: col_x + col_w,
-                                bottom: height - 1,
-                            },
-                            dpi,
-                            cfg,
-                            snap,
-                            use_light,
-                            base_text,
-                            bar_track,
-                            bar_fill,
-                        );
-                    }
-
-                    col_x += col_w + col_gap;
-                    idx += 2;
-                }
+                LRESULT(0)
             }
-
-            // Render loaded C++ plugin items (text & custom-draw)
-            if cfg.taskbar.show_plugins && col_x < width - pad_x {
-                let mut text_row = 0usize;
-                let text_col_w = scale_dpi(86, dpi);
-                let bar_h = scale_dpi(2, dpi).max(2);
-
-                for p_item in &ctrl.plugin_manager.items {
-                    if col_x >= width - pad_x {
-                        break;
-                    }
-                    if p_item.is_custom_draw() || p_item.is_double_line_exclusive() {
-                        if text_row == 1 {
-                            col_x += text_col_w + col_gap;
-                            text_row = 0;
-                        }
-                        let pw = p_item
-                            .item_width(surface.dc().0, dpi)
-                            .max(scale_dpi(60, dpi))
-                            .min((width - pad_x - col_x).max(0));
-                        if pw <= 0 {
-                            break;
-                        }
-                        let item_rect = RECT {
-                            left: col_x,
-                            top: 2,
-                            right: col_x + pw,
-                            bottom: height - 2,
-                        };
-                        if p_item.is_custom_draw() {
-                            let dc = surface.dc();
-                            let mut drawer = GdiPluginDrawer::new(dc, font);
-                            p_item.draw_custom(
-                                dc.0,
-                                Some(drawer.as_raw_ptr()),
-                                item_rect.left,
-                                item_rect.top,
-                                pw,
-                                height - 4,
-                                dark_mode,
-                            );
-                            surface.fixup_plugin_region_alpha(item_rect);
-                        } else {
-                            let line = format!("{}: {}", p_item.label_text(), p_item.value_text());
-                            surface.draw_text_alpha(
-                                font,
-                                &line,
-                                item_rect,
-                                base_text,
-                                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-                            );
-                        }
-                        hit_rects.push(PluginHitRect {
-                            item_id: p_item.item_id.clone(),
-                            rect: item_rect,
-                        });
-                        col_x += pw + col_gap;
-                    } else {
-                        let top = if text_row == 0 { 1 } else { mid_y };
-                        let bottom = if text_row == 0 { mid_y } else { height - 1 };
-                        let item_w = text_col_w.min((width - pad_x - col_x).max(0));
-                        if item_w <= 4 {
-                            break;
-                        }
-                        let item_rect = RECT {
-                            left: col_x,
-                            top,
-                            right: col_x + item_w,
-                            bottom,
-                        };
-                        if cfg.taskbar.show_resource_graph
-                            && let Some(ratio) = p_item.resource_usage_graph_value()
-                        {
-                            surface.draw_bar(
-                                col_x,
-                                bottom - bar_h,
-                                item_w,
-                                bar_h,
-                                ratio * 100.0,
-                                bar_track,
-                                70,
-                                bar_fill,
-                                190,
-                            );
-                        }
-                        let line = format!("{}: {}", p_item.label_text(), p_item.value_text());
-                        surface.draw_text_alpha(
-                            font,
-                            &line,
-                            item_rect,
-                            base_text,
-                            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-                        );
-                        hit_rects.push(PluginHitRect {
-                            item_id: p_item.item_id.clone(),
-                            rect: item_rect,
-                        });
-                        if text_row == 0 {
-                            text_row = 1;
-                        } else {
-                            text_row = 0;
-                            col_x += text_col_w + col_gap;
-                        }
-                    }
-                }
-            }
-
-            surface.commit_to_window(hwnd, 255);
-
-            // SAFETY: Clean up GDI font created for this frame.
-            unsafe {
-                let _ = DeleteObject(font);
-            }
-        });
-
-        PLUGIN_HIT_RECTS.with(|cell| {
-            if let Ok(mut guard) = cell.try_borrow_mut() {
-                *guard = hit_rects;
-            }
-        });
+            WM_DESTROY => LRESULT(0),
+            // SAFETY: Default window procedure.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
     }
 }
 
 #[cfg(windows)]
-pub use win_taskbar::*;
+pub use win::{
+    TaskbarWindow, WM_TASKBAR_DBLCLK, WM_TASKBAR_PLUGIN_CLICK, WM_TASKBAR_RCLICK,
+    take_last_clicked_plugin, take_last_mouse_event,
+};

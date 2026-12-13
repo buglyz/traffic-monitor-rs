@@ -1,3 +1,5 @@
+//! Core Win32 layered & GDI rendering primitives for floating window, taskbar window, and skin preview.
+
 #[cfg(windows)]
 mod gdi {
     use std::ffi::c_void;
@@ -5,19 +7,21 @@ mod gdi {
     use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
     use windows::Win32::Graphics::Gdi::{
         AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
-        BLENDFUNCTION, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap,
-        CreateCompatibleDC, CreateDIBSection, CreateFontW, CreatePen, CreateSolidBrush,
-        DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DeleteDC, DeleteObject,
-        DrawTextW, GetDC, HBITMAP, HDC, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, PS_SOLID, ReleaseDC,
-        RoundRect, SRCCOPY, SelectObject, SetBkMode, SetTextColor, StretchDIBits, TRANSPARENT,
+        BLENDFUNCTION, BitBlt, CLIP_DEFAULT_PRECIS, CreateCompatibleBitmap, CreateCompatibleDC,
+        CreateDIBSection, CreateFontW, CreatePen, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH,
+        DIB_RGB_COLORS, DRAW_TEXT_FORMAT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX,
+        DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, FillRect, GetDC,
+        GetTextExtentPoint32W, HBITMAP, HDC, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, PS_SOLID,
+        ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor, StretchDIBits, TRANSPARENT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
     use windows::core::PCWSTR;
 
-    use crate::skin::SkinBitmap;
+    use crate::config::FontInfo;
+    use crate::skin::{LoadedSkinImage, SkinAlignment};
     use crate::win32::to_wide;
 
-    /// Off-screen opaque GDI surface for standard controls/previews.
+    /// Off-screen opaque GDI surface for standard controls and previews.
     pub struct DoubleBuffer {
         target_dc: HDC,
         mem_dc: HDC,
@@ -131,6 +135,14 @@ mod gdi {
             self.mem_dc
         }
 
+        pub fn width(&self) -> i32 {
+            self.width
+        }
+
+        pub fn height(&self) -> i32 {
+            self.height
+        }
+
         fn buf_mut(&mut self) -> &mut [u8] {
             let len = (self.width as usize) * (self.height as usize) * 4;
             // SAFETY: `self.pixels` points to `width * height * 4` bytes owned by `self.bitmap`.
@@ -143,7 +155,7 @@ mod gdi {
             unsafe { std::slice::from_raw_parts_mut(self.mask_pixels, len) }
         }
 
-        /// Clear entire canvas to transparent (alpha=1 preserves mouse hit-testing while invisible).
+        /// Clear entire canvas to transparent (`hit_testable=true` sets alpha=1 for Win11 taskbar).
         pub fn clear_transparent(&mut self, hit_testable: bool) {
             let buf = self.buf_mut();
             buf.fill(0);
@@ -154,111 +166,77 @@ mod gdi {
             }
         }
 
-        /// Draw an anti-aliased rounded rectangle panel with optional vertical gradient and border.
-        #[allow(clippy::too_many_arguments)]
-        pub fn fill_rounded_gradient(
-            &mut self,
-            radius: f32,
-            top_colorref: u32,
-            bottom_colorref: u32,
-            border_colorref: u32,
-            alpha: u8,
-        ) {
-            let w = self.width;
-            let h = self.height;
-            let r = radius.max(0.0).min((w.min(h) as f32) * 0.5);
-            let (tr, tg, tb) = split_colorref(top_colorref);
-            let (br, bg, bb) = split_colorref(bottom_colorref);
-            let (er, eg, eb) = split_colorref(border_colorref);
-            let a_scale = f32::from(alpha) / 255.0;
+        /// Fill entire canvas with opaque color.
+        pub fn fill_solid(&mut self, colorref: u32, alpha: u8) {
+            let (r, g, b) = split_colorref(colorref);
+            let pr = ((u16::from(r) * u16::from(alpha)) / 255) as u8;
+            let pg = ((u16::from(g) * u16::from(alpha)) / 255) as u8;
+            let pb = ((u16::from(b) * u16::from(alpha)) / 255) as u8;
             let buf = self.buf_mut();
-
-            for y in 0..h {
-                let t = if h > 1 {
-                    (y as f32) / ((h - 1) as f32)
-                } else {
-                    0.0
-                };
-                let fr = lerp_u8(tr, br, t);
-                let fg = lerp_u8(tg, bg, t);
-                let fb = lerp_u8(tb, bb, t);
-
-                for x in 0..w {
-                    let dist =
-                        rounded_rect_sdf(x as f32 + 0.5, y as f32 + 0.5, w as f32, h as f32, r);
-                    if dist >= 0.75 {
-                        continue;
-                    }
-                    let cov = (0.75 - dist).clamp(0.0, 1.0);
-                    let is_border = dist > -1.35;
-                    let (pr, pg, pb) = if is_border {
-                        (er, eg, eb)
-                    } else {
-                        (fr, fg, fb)
-                    };
-                    let pa = (cov * a_scale * 255.0).round().clamp(0.0, 255.0) as u8;
-                    let idx = ((y * w + x) * 4) as usize;
-                    blend_over_premul(&mut buf[idx..idx + 4], pr, pg, pb, pa);
-                }
+            for px in buf.as_chunks_mut::<4>().0 {
+                px[0] = pb;
+                px[1] = pg;
+                px[2] = pr;
+                px[3] = alpha;
             }
         }
 
-        /// Draw a decoded RGBA/BGRA skin image stretched to fill the surface with true alpha.
-        pub fn draw_skin_image(&mut self, bmp: &SkinBitmap, global_alpha: u8) {
-            if bmp.width == 0 || bmp.height == 0 {
+        /// Draw decoded RGBA skin image stretched to `(dst_x, dst_y, dst_w, dst_h)` with bilinear filtering.
+        pub fn draw_image_stretched(
+            &mut self,
+            img: &LoadedSkinImage,
+            dst_x: i32,
+            dst_y: i32,
+            dst_w: i32,
+            dst_h: i32,
+            global_alpha: u8,
+        ) {
+            if img.width == 0 || img.height == 0 || dst_w <= 0 || dst_h <= 0 {
                 return;
             }
-            let w = self.width;
-            let h = self.height;
-            let sw = bmp.width as usize;
-            let sh = bmp.height as usize;
+            let sw = img.width as usize;
+            let sh = img.height as usize;
+            let surf_w = self.width;
+            let surf_h = self.height;
             let buf = self.buf_mut();
 
-            for y in 0..h {
-                let sy = ((y as usize) * sh / (h.max(1) as usize)).min(sh - 1);
-                for x in 0..w {
-                    let sx = ((x as usize) * sw / (w.max(1) as usize)).min(sw - 1);
-                    let s_idx = (sy * sw + sx) * 4;
-                    if s_idx + 3 >= bmp.bgra.len() {
-                        continue;
-                    }
-                    let b = bmp.bgra[s_idx];
-                    let g = bmp.bgra[s_idx + 1];
-                    let r = bmp.bgra[s_idx + 2];
-                    let a =
-                        ((u16::from(bmp.bgra[s_idx + 3]) * u16::from(global_alpha)) / 255) as u8;
-                    let d_idx = ((y * w + x) * 4) as usize;
+            let x0 = dst_x.max(0);
+            let y0 = dst_y.max(0);
+            let x1 = (dst_x + dst_w).min(surf_w);
+            let y1 = (dst_y + dst_h).min(surf_h);
+            if x1 <= x0 || y1 <= y0 {
+                return;
+            }
+
+            let scale_x = (sw as f32) / (dst_w as f32);
+            let scale_y = (sh as f32) / (dst_h as f32);
+
+            for py in y0..y1 {
+                let sy_f = ((py - dst_y) as f32 + 0.5) * scale_y - 0.5;
+                let sy0 = (sy_f.floor().max(0.0) as usize).min(sh - 1);
+                let sy1 = (sy0 + 1).min(sh - 1);
+                let fy = (sy_f - sy0 as f32).clamp(0.0, 1.0);
+
+                for px in x0..x1 {
+                    let sx_f = ((px - dst_x) as f32 + 0.5) * scale_x - 0.5;
+                    let sx0 = (sx_f.floor().max(0.0) as usize).min(sw - 1);
+                    let sx1 = (sx0 + 1).min(sw - 1);
+                    let fx = (sx_f - sx0 as f32).clamp(0.0, 1.0);
+
+                    let c00 = sample_rgba(&img.rgba, sw, sx0, sy0);
+                    let c10 = sample_rgba(&img.rgba, sw, sx1, sy0);
+                    let c01 = sample_rgba(&img.rgba, sw, sx0, sy1);
+                    let c11 = sample_rgba(&img.rgba, sw, sx1, sy1);
+
+                    let r = bilerp(c00[0], c10[0], c01[0], c11[0], fx, fy);
+                    let g = bilerp(c00[1], c10[1], c01[1], c11[1], fx, fy);
+                    let b = bilerp(c00[2], c10[2], c01[2], c11[2], fx, fy);
+                    let a_raw = bilerp(c00[3], c10[3], c01[3], c11[3], fx, fy);
+                    let a = ((u16::from(a_raw) * u16::from(global_alpha)) / 255) as u8;
+
+                    let d_idx = ((py * surf_w + px) * 4) as usize;
                     blend_over_premul(&mut buf[d_idx..d_idx + 4], r, g, b, a);
                 }
-            }
-        }
-
-        /// Draw a subtle horizontal status/usage bar with alpha blending (safe against <= 0 dims).
-        #[allow(clippy::too_many_arguments)]
-        pub fn draw_bar(
-            &mut self,
-            x: i32,
-            y: i32,
-            width: i32,
-            height: i32,
-            percent: f32,
-            track_colorref: u32,
-            track_alpha: u8,
-            fill_colorref: u32,
-            fill_alpha: u8,
-        ) {
-            if width <= 0 || height <= 0 {
-                return;
-            }
-            let pct = if percent.is_finite() {
-                percent.clamp(0.0, 100.0) / 100.0
-            } else {
-                0.0
-            };
-            let fill_w = ((width as f32) * pct).round().clamp(0.0, width as f32) as i32;
-            self.fill_rect_alpha(x, y, width, height, track_colorref, track_alpha);
-            if fill_w > 0 {
-                self.fill_rect_alpha(x, y, fill_w, height, fill_colorref, fill_alpha);
             }
         }
 
@@ -293,6 +271,64 @@ mod gdi {
             }
         }
 
+        /// Direct port of `IDrawCommon::DrawRectOutLine(..., dot_line = true)` for taskbar usage graphs.
+        pub fn draw_dashed_rect(&mut self, rect: RECT, colorref: u32, alpha: u8) {
+            let w = rect.right - rect.left;
+            let h = rect.bottom - rect.top;
+            if w <= 1 || h <= 1 || alpha == 0 {
+                return;
+            }
+            let (r, g, b) = split_colorref(colorref);
+            let stride = self.width;
+            let max_w = self.width;
+            let max_h = self.height;
+            let buf = self.buf_mut();
+
+            let mut plot = |px: i32, py: i32| {
+                if px >= 0 && py >= 0 && px < max_w && py < max_h {
+                    let idx = ((py * stride + px) * 4) as usize;
+                    blend_over_premul(&mut buf[idx..idx + 4], r, g, b, alpha);
+                }
+            };
+
+            let top = rect.top;
+            let bottom = rect.bottom - 1;
+            let left = rect.left;
+            let right = rect.right - 1;
+
+            for x in left..=right {
+                if ((x - left) & 1) == 0 {
+                    plot(x, top);
+                    plot(x, bottom);
+                }
+            }
+            for y in top..=bottom {
+                if ((y - top) & 1) == 0 {
+                    plot(left, y);
+                    plot(right, y);
+                }
+            }
+        }
+
+        /// Direct port of `IDrawCommon::DrawLine(CPoint start_point, int height, COLORREF)` going upward.
+        pub fn draw_vertical_bar(&mut self, x: i32, bottom: i32, height: i32, colorref: u32, alpha: u8) {
+            if height <= 0 || x < 0 || x >= self.width || alpha == 0 {
+                return;
+            }
+            let y0 = (bottom - height).max(0);
+            let y1 = bottom.min(self.height);
+            if y1 <= y0 {
+                return;
+            }
+            let (r, g, b) = split_colorref(colorref);
+            let stride = self.width;
+            let buf = self.buf_mut();
+            for y in y0..y1 {
+                let idx = ((y * stride + x) * 4) as usize;
+                blend_over_premul(&mut buf[idx..idx + 4], r, g, b, alpha);
+            }
+        }
+
         /// Render crisp anti-aliased UTF-8 text with exact per-pixel alpha onto the surface.
         pub fn draw_text_alpha(
             &mut self,
@@ -315,30 +351,29 @@ mod gdi {
                 return;
             }
 
-            // Clear only the bounding strip of the mask DIB to black.
             let stride = self.width;
             {
                 let mask = self.mask_buf_mut();
                 for py in y0..y1 {
-                    let start = ((py * stride + x0) * 4) as usize;
-                    let end = ((py * stride + x1) * 4) as usize;
-                    mask[start..end].fill(0);
+                    let row_start = ((py * stride + x0) * 4) as usize;
+                    let row_end = ((py * stride + x1) * 4) as usize;
+                    mask[row_start..row_end].fill(0);
                 }
             }
 
-            let mut draw_rc = rect;
-            // SAFETY: Draws white antialiased glyphs onto black mask DIB, restoring font.
+            let mut draw_rect = rect;
+            // SAFETY: `self.mask_dc` and `font` are valid GDI handles.
             unsafe {
                 let old_font = SelectObject(self.mask_dc, font);
                 SetBkMode(self.mask_dc, TRANSPARENT);
                 SetTextColor(self.mask_dc, COLORREF(0x00FF_FFFF));
-                DrawTextW(self.mask_dc, &mut wide, &mut draw_rc, flags);
+                let _ = DrawTextW(self.mask_dc, &mut wide, &mut draw_rect, flags);
                 SelectObject(self.mask_dc, old_font);
             }
 
-            let (tr, tg, tb) = split_colorref(colorref);
+            let (r, g, b) = split_colorref(colorref);
             let len = (self.width as usize) * (self.height as usize) * 4;
-            // SAFETY: `self.pixels` and `self.mask_pixels` belong to distinct DIBs of equal size.
+            // SAFETY: `pixels` and `mask_pixels` are distinct non-overlapping DIB allocations.
             let (dst, mask) = unsafe {
                 (
                     std::slice::from_raw_parts_mut(self.pixels, len),
@@ -351,18 +386,47 @@ mod gdi {
                     let idx = ((py * stride + px) * 4) as usize;
                     let cov = mask[idx].max(mask[idx + 1]).max(mask[idx + 2]);
                     if cov > 0 {
-                        blend_over_premul(&mut dst[idx..idx + 4], tr, tg, tb, cov);
+                        blend_over_premul(&mut dst[idx..idx + 4], r, g, b, cov);
                     }
                 }
             }
         }
 
-        /// After a third-party plugin paints via raw GDI onto `self.dc()`, fix zeroed alphas.
-        pub fn fixup_plugin_region_alpha(&mut self, rect: RECT) {
-            let x0 = rect.left.max(0);
-            let y0 = rect.top.max(0);
-            let x1 = rect.right.min(self.width);
-            let y1 = rect.bottom.min(self.height);
+        /// Direct port of `CSkinFile::DrawSkinText` (LEFT / RIGHT / CENTER / SIDE).
+        pub fn draw_skin_text(
+            &mut self,
+            font: HFONT,
+            label: &str,
+            value: &str,
+            rect: RECT,
+            colorref: u32,
+            align: SkinAlignment,
+        ) {
+            let full = format!("{label}{value}");
+            let base = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+            let rect_w = rect.right - rect.left;
+            if align == SkinAlignment::Side
+                && !label.is_empty()
+                && measure_text_width(font, &full) < rect_w
+            {
+                self.draw_text_alpha(font, label, rect, colorref, base | DT_LEFT);
+                self.draw_text_alpha(font, value, rect, colorref, base | DT_RIGHT);
+            } else {
+                let h_flag = match align {
+                    SkinAlignment::Right => DT_RIGHT,
+                    SkinAlignment::Center => DT_CENTER,
+                    SkinAlignment::Left | SkinAlignment::Side => DT_LEFT,
+                };
+                self.draw_text_alpha(font, &full, rect, colorref, base | h_flag);
+            }
+        }
+
+        /// Fix up zero-alpha pixels inside a region drawn by legacy GDI plugin `DrawItem`.
+        pub fn restore_opaque_alpha_in_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
+            let x0 = x.max(0);
+            let y0 = y.max(0);
+            let x1 = (x + w).min(self.width);
+            let y1 = (y + h).min(self.height);
             if x1 <= x0 || y1 <= y0 {
                 return;
             }
@@ -371,8 +435,7 @@ mod gdi {
             for py in y0..y1 {
                 for px in x0..x1 {
                     let idx = ((py * stride + px) * 4) as usize;
-                    if buf[idx + 3] == 0
-                        && (buf[idx] != 0 || buf[idx + 1] != 0 || buf[idx + 2] != 0)
+                    if buf[idx + 3] <= 1 && (buf[idx] != 0 || buf[idx + 1] != 0 || buf[idx + 2] != 0)
                     {
                         buf[idx + 3] = 255;
                     }
@@ -380,23 +443,23 @@ mod gdi {
             }
         }
 
-        /// Commit the 32-bit premultiplied surface to a layered HWND via `UpdateLayeredWindow`.
-        pub fn commit_to_window(&self, hwnd: HWND, master_alpha: u8) {
-            let pt_src = POINT { x: 0, y: 0 };
+        /// Commit surface pixels to a layered window via `UpdateLayeredWindow`.
+        pub fn present(&self, hwnd: HWND, global_alpha: u8) -> bool {
             let sz = SIZE {
                 cx: self.width,
                 cy: self.height,
             };
+            let pt_src = POINT { x: 0, y: 0 };
             let blend = BLENDFUNCTION {
                 BlendOp: AC_SRC_OVER as u8,
                 BlendFlags: 0,
-                SourceConstantAlpha: master_alpha,
+                SourceConstantAlpha: global_alpha,
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
-            // SAFETY: Commits valid premultiplied 32-bit DIB to layered window `hwnd`.
+            // SAFETY: `hwnd` is a layered window and `self.mem_dc` holds a 32-bit premultiplied DIB.
             unsafe {
                 let screen_dc = GetDC(HWND::default());
-                let _ = UpdateLayeredWindow(
+                let res = UpdateLayeredWindow(
                     hwnd,
                     screen_dc,
                     None,
@@ -408,13 +471,14 @@ mod gdi {
                     ULW_ALPHA,
                 );
                 let _ = ReleaseDC(HWND::default(), screen_dc);
+                res.is_ok()
             }
         }
     }
 
     impl Drop for LayeredSurface {
         fn drop(&mut self) {
-            // SAFETY: Releases both DIB sections and compatible DCs created in `new`.
+            // SAFETY: Releases both DIB sections and memory DCs owned by this surface.
             unsafe {
                 SelectObject(self.mem_dc, self.old_obj);
                 let _ = DeleteObject(self.bitmap);
@@ -426,8 +490,163 @@ mod gdi {
         }
     }
 
+    /// Create a GDI font directly from upstream `FontInfo` and monitor DPI.
+    pub fn create_font_from_info(info: &FontInfo, dpi: i32) -> HFONT {
+        let face_w = to_wide(&info.name);
+        let height = info.to_lf_height(dpi.max(96) as u32);
+        let weight = if info.bold { 700 } else { 400 };
+        // SAFETY: `face_w` is NUL-terminated.
+        unsafe {
+            CreateFontW(
+                height,
+                0,
+                0,
+                0,
+                weight,
+                u32::from(info.italic),
+                u32::from(info.underline),
+                u32::from(info.strike_out),
+                DEFAULT_CHARSET.0 as u32,
+                OUT_DEFAULT_PRECIS.0 as u32,
+                CLIP_DEFAULT_PRECIS.0 as u32,
+                ANTIALIASED_QUALITY.0 as u32,
+                DEFAULT_PITCH.0 as u32,
+                PCWSTR(face_w.as_ptr()),
+            )
+        }
+    }
+
+    /// Measure exact text pixel width using `GetTextExtentPoint32W` (matches `m_pDC->GetTextExtent`).
+    pub fn measure_text_width(font: HFONT, text: &str) -> i32 {
+        if text.is_empty() {
+            return 0;
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        // SAFETY: Measuring text extents on a temporary compatible DC.
+        unsafe {
+            let screen = GetDC(HWND::default());
+            let dc = CreateCompatibleDC(screen);
+            let _ = ReleaseDC(HWND::default(), screen);
+            if dc.is_invalid() {
+                return 0;
+            }
+            let old = SelectObject(dc, font);
+            let mut sz = SIZE::default();
+            let _ = GetTextExtentPoint32W(dc, &wide, &mut sz);
+            SelectObject(dc, old);
+            let _ = DeleteDC(dc);
+            sz.cx.max(0)
+        }
+    }
+
+    pub fn delete_font(font: HFONT) {
+        if !font.0.is_null() {
+            // SAFETY: Frees GDI font handle created by `CreateFontW`.
+            let _ = unsafe { DeleteObject(font) };
+        }
+    }
+
+    /// Draw a decoded RGBA skin image onto an opaque GDI DC (alpha-blended over `bg_colorref`),
+    /// used by `SkinDlg` preview (`CSkinPreviewView`).
+    pub fn draw_image_on_dc(
+        dc: HDC,
+        img: &LoadedSkinImage,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        bg_colorref: u32,
+    ) {
+        if img.width == 0 || img.height == 0 || w <= 0 || h <= 0 {
+            return;
+        }
+        let (br, bg, bb) = split_colorref(bg_colorref);
+        let mut bgra = Vec::with_capacity(img.rgba.len());
+        for px in img.rgba.as_chunks::<4>().0 {
+            let a = u16::from(px[3]);
+            let inv = 255 - a;
+            let r = ((u16::from(px[0]) * a + u16::from(br) * inv) / 255) as u8;
+            let g = ((u16::from(px[1]) * a + u16::from(bg) * inv) / 255) as u8;
+            let b = ((u16::from(px[2]) * a + u16::from(bb) * inv) / 255) as u8;
+            bgra.push(b);
+            bgra.push(g);
+            bgra.push(r);
+            bgra.push(255);
+        }
+
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: img.width as i32,
+                biHeight: -(img.height as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // SAFETY: `bgra` matches exact dimensions of `bmi`.
+        unsafe {
+            let _ = StretchDIBits(
+                dc,
+                x,
+                y,
+                w,
+                h,
+                0,
+                0,
+                img.width as i32,
+                img.height as i32,
+                Some(bgra.as_ptr().cast::<c_void>()),
+                &bmi,
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            );
+        }
+    }
+
+    pub fn fill_dc_rect(dc: HDC, rect: RECT, colorref: u32) {
+        // SAFETY: Standard GDI brush fill.
+        unsafe {
+            let brush = CreateSolidBrush(COLORREF(colorref));
+            let _ = FillRect(dc, &rect, brush);
+            let _ = DeleteObject(brush);
+        }
+    }
+
+    pub fn draw_dc_rect_border(dc: HDC, rect: RECT, colorref: u32) {
+        // SAFETY: Standard GDI polyline border.
+        unsafe {
+            let pen = CreatePen(PS_SOLID, 1, COLORREF(colorref));
+            let old_pen = SelectObject(dc, pen);
+            let _ = windows::Win32::Graphics::Gdi::MoveToEx(dc, rect.left, rect.top, None);
+            let _ = windows::Win32::Graphics::Gdi::LineTo(dc, rect.right - 1, rect.top);
+            let _ = windows::Win32::Graphics::Gdi::LineTo(dc, rect.right - 1, rect.bottom - 1);
+            let _ = windows::Win32::Graphics::Gdi::LineTo(dc, rect.left, rect.bottom - 1);
+            let _ = windows::Win32::Graphics::Gdi::LineTo(dc, rect.left, rect.top);
+            SelectObject(dc, old_pen);
+            let _ = DeleteObject(pen);
+        }
+    }
+
+    pub fn draw_dc_text(dc: HDC, font: HFONT, text: &str, mut rect: RECT, colorref: u32, flags: DRAW_TEXT_FORMAT) {
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        if wide.is_empty() {
+            return;
+        }
+        // SAFETY: Valid GDI DC and font.
+        unsafe {
+            let old = SelectObject(dc, font);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, COLORREF(colorref));
+            let _ = DrawTextW(dc, &mut wide, &mut rect, flags);
+            SelectObject(dc, old);
+        }
+    }
+
     fn create_top_down_dib(width: i32, height: i32) -> Option<(HDC, HBITMAP, HGDIOBJ, *mut u8)> {
-        let info = BITMAPINFO {
+        let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
                 biWidth: width,
@@ -439,182 +658,82 @@ mod gdi {
             },
             ..Default::default()
         };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        // SAFETY: Creates a 32-bit top-down DIB section and compatible memory DC.
+        // SAFETY: Creates a 32-bit top-down DIB section.
         unsafe {
             let screen_dc = GetDC(HWND::default());
-            let dc = CreateCompatibleDC(screen_dc);
+            let mem_dc = CreateCompatibleDC(screen_dc);
             let _ = ReleaseDC(HWND::default(), screen_dc);
-            if dc.is_invalid() {
+            if mem_dc.is_invalid() {
                 return None;
             }
-            let bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-            if bmp.is_invalid() || bits.is_null() {
-                let _ = DeleteDC(dc);
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let Ok(bitmap) = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+            else {
+                let _ = DeleteDC(mem_dc);
+                return None;
+            };
+            if bits.is_null() {
+                let _ = DeleteObject(bitmap);
+                let _ = DeleteDC(mem_dc);
                 return None;
             }
-            let old = SelectObject(dc, bmp);
-            Some((dc, bmp, old, bits.cast::<u8>()))
+            let old_obj = SelectObject(mem_dc, bitmap);
+            Some((mem_dc, bitmap, old_obj, bits.cast::<u8>()))
         }
     }
 
-    fn split_colorref(c: u32) -> (u8, u8, u8) {
+    #[inline]
+    fn sample_rgba(buf: &[u8], w: usize, x: usize, y: usize) -> [u8; 4] {
+        let idx = (y * w + x) * 4;
+        if idx + 3 < buf.len() {
+            [buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3]]
+        } else {
+            [0, 0, 0, 0]
+        }
+    }
+
+    #[inline]
+    fn bilerp(c00: u8, c10: u8, c01: u8, c11: u8, fx: f32, fy: f32) -> u8 {
+        let top = f32::from(c00) * (1.0 - fx) + f32::from(c10) * fx;
+        let bot = f32::from(c01) * (1.0 - fx) + f32::from(c11) * fx;
+        (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8
+    }
+
+    #[inline]
+    fn split_colorref(cr: u32) -> (u8, u8, u8) {
         (
-            (c & 0xFF) as u8,
-            ((c >> 8) & 0xFF) as u8,
-            ((c >> 16) & 0xFF) as u8,
+            (cr & 0xFF) as u8,
+            ((cr >> 8) & 0xFF) as u8,
+            ((cr >> 16) & 0xFF) as u8,
         )
     }
 
-    fn lerp_u8(a: u8, b: u8, t: f32) -> u8 {
-        (f32::from(a) + (f32::from(b) - f32::from(a)) * t)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    }
-
-    fn rounded_rect_sdf(px: f32, py: f32, w: f32, h: f32, r: f32) -> f32 {
-        let cx = (px - w * 0.5).abs() - (w * 0.5 - r);
-        let cy = (py - h * 0.5).abs() - (h * 0.5 - r);
-        let outside = (cx.max(0.0).powi(2) + cy.max(0.0).powi(2)).sqrt();
-        let inside = cx.max(cy).min(0.0);
-        outside + inside - r
-    }
-
-    fn blend_over_premul(dst: &mut [u8], sr: u8, sg: u8, sb: u8, sa: u8) {
-        if sa == 0 || dst.len() < 4 {
+    #[inline]
+    fn blend_over_premul(dst: &mut [u8], r: u8, g: u8, b: u8, a: u8) {
+        if a == 0 {
             return;
         }
-        let inv = 255 - u32::from(sa);
-        let s_b = (u32::from(sb) * u32::from(sa) + 127) / 255;
-        let s_g = (u32::from(sg) * u32::from(sa) + 127) / 255;
-        let s_r = (u32::from(sr) * u32::from(sa) + 127) / 255;
-
-        dst[0] = (s_b + (u32::from(dst[0]) * inv + 127) / 255).min(255) as u8;
-        dst[1] = (s_g + (u32::from(dst[1]) * inv + 127) / 255).min(255) as u8;
-        dst[2] = (s_r + (u32::from(dst[2]) * inv + 127) / 255).min(255) as u8;
-        dst[3] = (u32::from(sa) + (u32::from(dst[3]) * inv + 127) / 255).min(255) as u8;
-    }
-
-    /// Draw a rounded rectangle panel on an opaque GDI DC (used in skin preview dialog).
-    pub fn draw_rounded_panel(
-        hdc: HDC,
-        width: i32,
-        height: i32,
-        radius: i32,
-        bg_color: u32,
-        border_color: u32,
-    ) {
-        if width <= 0 || height <= 0 {
+        let a_u = u16::from(a);
+        let sr = (u16::from(r) * a_u + 127) / 255;
+        let sg = (u16::from(g) * a_u + 127) / 255;
+        let sb = (u16::from(b) * a_u + 127) / 255;
+        if a == 255 {
+            dst[0] = sb as u8;
+            dst[1] = sg as u8;
+            dst[2] = sr as u8;
+            dst[3] = 255;
             return;
         }
-        // SAFETY: Select temporary pen/brush, draw, restore originals, and delete temporaries.
-        unsafe {
-            let brush = CreateSolidBrush(COLORREF(bg_color));
-            let pen = CreatePen(PS_SOLID, 1, COLORREF(border_color));
-            let old_brush = SelectObject(hdc, brush);
-            let old_pen = SelectObject(hdc, pen);
-            let _ = RoundRect(hdc, 0, 0, width, height, radius, radius);
-            SelectObject(hdc, old_brush);
-            SelectObject(hdc, old_pen);
-            let _ = DeleteObject(brush);
-            let _ = DeleteObject(pen);
-        }
-    }
-
-    /// Blit a decoded top-down BGRA `SkinBitmap` onto an opaque GDI DC (used in skin preview).
-    pub fn draw_skin_bitmap(hdc: HDC, bmp: &SkinBitmap, dst_width: i32, dst_height: i32) {
-        if dst_width <= 0 || dst_height <= 0 || bmp.width == 0 || bmp.height == 0 {
-            return;
-        }
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: bmp.width as i32,
-                biHeight: -(bmp.height as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        // SAFETY: `bmp.bgra` holds `width * height * 4` bytes matching `info.bmiHeader`.
-        unsafe {
-            StretchDIBits(
-                hdc,
-                0,
-                0,
-                dst_width,
-                dst_height,
-                0,
-                0,
-                bmp.width as i32,
-                bmp.height as i32,
-                Some(bmp.bgra.as_ptr().cast::<c_void>()),
-                &info,
-                DIB_RGB_COLORS,
-                SRCCOPY,
-            );
-        }
-    }
-
-    /// Create an antialiased GDI font suitable for alpha-mask compositing (no ClearType fringing).
-    pub fn create_alpha_font(face: &str, height: i32, bold: bool) -> HFONT {
-        create_font_with_quality(face, height, bold, u32::from(ANTIALIASED_QUALITY.0))
-    }
-
-    /// Create a ClearType GDI font for standard opaque controls and dialogs.
-    pub fn create_font(face: &str, height: i32, bold: bool) -> HFONT {
-        create_font_with_quality(face, height, bold, u32::from(CLEARTYPE_QUALITY.0))
-    }
-
-    fn create_font_with_quality(face: &str, height: i32, bold: bool, quality: u32) -> HFONT {
-        let wide = to_wide(face);
-        let weight = if bold { 600 } else { 400 };
-        // SAFETY: `wide` is NUL-terminated.
-        unsafe {
-            CreateFontW(
-                -height.abs().max(8),
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                u32::from(DEFAULT_CHARSET.0),
-                u32::from(OUT_DEFAULT_PRECIS.0),
-                u32::from(CLIP_DEFAULT_PRECIS.0),
-                quality,
-                u32::from(DEFAULT_PITCH.0),
-                PCWSTR(wide.as_ptr()),
-            )
-        }
-    }
-
-    /// Draw UTF-8 text on an opaque GDI DC.
-    pub fn draw_text(
-        hdc: HDC,
-        font: HFONT,
-        text: &str,
-        mut rect: RECT,
-        color: u32,
-        flags: DRAW_TEXT_FORMAT,
-    ) {
-        let mut wide: Vec<u16> = text.encode_utf16().collect();
-        if wide.is_empty() {
-            return;
-        }
-        // SAFETY: Select font, draw UTF-16 slice, and restore previous GDI font object.
-        unsafe {
-            let old_font = SelectObject(hdc, font);
-            SetBkMode(hdc, TRANSPARENT);
-            SetTextColor(hdc, COLORREF(color));
-            DrawTextW(hdc, &mut wide, &mut rect, flags);
-            SelectObject(hdc, old_font);
-        }
+        let inv = 255 - a_u;
+        dst[0] = (sb + (u16::from(dst[0]) * inv + 127) / 255).min(255) as u8;
+        dst[1] = (sg + (u16::from(dst[1]) * inv + 127) / 255).min(255) as u8;
+        dst[2] = (sr + (u16::from(dst[2]) * inv + 127) / 255).min(255) as u8;
+        dst[3] = (a_u + (u16::from(dst[3]) * inv + 127) / 255).min(255) as u8;
     }
 }
 
 #[cfg(windows)]
-pub use gdi::*;
+pub use gdi::{
+    DoubleBuffer, LayeredSurface, create_font_from_info, delete_font, draw_dc_rect_border,
+    draw_dc_text, draw_image_on_dc, fill_dc_rect, measure_text_width,
+};

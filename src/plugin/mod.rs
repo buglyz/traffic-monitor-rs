@@ -628,6 +628,97 @@ impl PluginManager {
     pub fn find_item_by_id(&self, item_id: &str) -> Option<&PluginItemEntry> {
         self.items.iter().find(|it| it.item_id == item_id)
     }
+
+    pub fn plugin_index_by_item_id(&self, item_id: &str) -> Option<usize> {
+        self.find_item_by_id(item_id).map(|it| it.plugin_index)
+    }
+
+    #[cfg(windows)]
+    pub fn plugin_summary_by_item_id(&self, item_id: &str) -> Option<PluginMenuSummary> {
+        use windows::Win32::UI::WindowsAndMessaging::HICON;
+        let idx = self.plugin_index_by_item_id(item_id)?;
+        let plugin = self.plugins.get(idx)?;
+        if plugin.state != PluginState::Loaded || plugin.raw.is_null() {
+            return None;
+        }
+        let icon = if plugin.api_version >= 5 {
+            // SAFETY: `get_plugin_icon` exists on API v5+ `ITMPlugin` instances.
+            let raw_icon = unsafe { ((*(*plugin.raw).vtable).get_plugin_icon)(plugin.raw) };
+            if raw_icon.is_null() {
+                None
+            } else {
+                Some(HICON(raw_icon))
+            }
+        } else {
+            None
+        };
+        Some(PluginMenuSummary {
+            plugin_index: idx,
+            name: plugin.display_name().to_owned(),
+            icon,
+        })
+    }
+
+    #[cfg(windows)]
+    pub fn commands_for_item_id(
+        &self,
+        item_id: &str,
+    ) -> Vec<(String, bool, Option<windows::Win32::UI::WindowsAndMessaging::HICON>)> {
+        use windows::Win32::UI::WindowsAndMessaging::HICON;
+        let Some(idx) = self.plugin_index_by_item_id(item_id) else {
+            return Vec::new();
+        };
+        let Some(plugin) = self.plugins.get(idx) else {
+            return Vec::new();
+        };
+        if plugin.state != PluginState::Loaded || plugin.raw.is_null() || plugin.api_version < 5 {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        // SAFETY: Guarded by `api_version >= 5`.
+        unsafe {
+            let vtbl = &*(*plugin.raw).vtable;
+            let count = (vtbl.get_command_count)(plugin.raw).clamp(0, 64);
+            for c_idx in 0..count {
+                let name = read_wide_ptr((vtbl.get_command_name)(plugin.raw, c_idx));
+                if name.is_empty() {
+                    continue;
+                }
+                let checked = (vtbl.is_command_checked)(plugin.raw, c_idx) != 0;
+                let raw_icon = (vtbl.get_command_icon)(plugin.raw, c_idx);
+                let icon = if raw_icon.is_null() {
+                    None
+                } else {
+                    Some(HICON(raw_icon))
+                };
+                out.push((name, checked, icon));
+            }
+        }
+        out
+    }
+
+    pub fn invoke_command_by_item_id(
+        &self,
+        item_id: &str,
+        command_index: i32,
+        hwnd: *mut c_void,
+    ) {
+        if let Some(idx) = self.plugin_index_by_item_id(item_id) {
+            self.invoke_command(idx, command_index, hwnd);
+        }
+    }
+
+    pub fn show_options_by_item_id(&self, item_id: &str, parent_hwnd: *mut c_void) -> Option<bool> {
+        let idx = self.plugin_index_by_item_id(item_id)?;
+        self.show_plugin_options(idx, parent_hwnd)
+    }
+}
+
+#[cfg(windows)]
+pub struct PluginMenuSummary {
+    pub plugin_index: usize,
+    pub name: String,
+    pub icon: Option<windows::Win32::UI::WindowsAndMessaging::HICON>,
 }
 
 impl Drop for PluginManager {

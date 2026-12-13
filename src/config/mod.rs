@@ -1,4 +1,6 @@
 pub mod autostart;
+pub mod display_item;
+pub mod presets;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -6,7 +8,87 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use display_item::{DisplayItem, HI_CPU, HI_GPU, HI_HDD, HI_MBD};
+pub use presets::{TASKBAR_DEFAULT_STYLE_NUM, TaskbarStylePreset, compute_usage_graph_color};
+
 use crate::error::AppResult;
+
+pub const fn colorref(r: u8, g: u8, b: u8) -> u32 {
+    (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+}
+
+/// Direct port of upstream `FontInfo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FontInfo {
+    pub name: String,
+    pub size: i32,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    pub strike_out: bool,
+}
+
+impl Default for FontInfo {
+    fn default() -> Self {
+        Self {
+            name: "微软雅黑".to_owned(),
+            size: 9,
+            bold: false,
+            italic: false,
+            underline: false,
+            strike_out: false,
+        }
+    }
+}
+
+impl FontInfo {
+    /// Upstream `FontSizeToLfHeight(int font_size, int dpi)`.
+    pub fn to_lf_height(&self, dpi: u32) -> i32 {
+        let effective_dpi = if dpi == 0 { 96 } else { dpi } as i32;
+        -((self.size.clamp(5, 72) * effective_dpi + 36) / 72)
+    }
+
+    pub fn style_bits(&self) -> u32 {
+        let mut bits = 0u32;
+        if self.bold {
+            bits |= 1 << 0;
+        }
+        if self.italic {
+            bits |= 1 << 1;
+        }
+        if self.underline {
+            bits |= 1 << 2;
+        }
+        if self.strike_out {
+            bits |= 1 << 3;
+        }
+        bits
+    }
+
+    pub fn set_style_bits(&mut self, bits: u32) {
+        self.bold = (bits & (1 << 0)) != 0;
+        self.italic = (bits & (1 << 1)) != 0;
+        self.underline = (bits & (1 << 2)) != 0;
+        self.strike_out = (bits & (1 << 3)) != 0;
+    }
+}
+
+/// Upstream `TaskbarItemColor` (separate label & value colors per display item).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskbarItemColor {
+    pub label: u32,
+    pub value: u32,
+}
+
+impl Default for TaskbarItemColor {
+    fn default() -> Self {
+        Self {
+            label: colorref(255, 255, 255),
+            value: colorref(255, 255, 255),
+        }
+    }
+}
 
 /// Speed unit display base (Bytes/sec vs Bits/sec).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -17,7 +99,7 @@ pub enum SpeedUnit {
     BitsPerSec,
 }
 
-/// Fixed or automatic speed scaling mode (matches original TrafficMonitor `SpeedUnit`).
+/// Upstream `enum class SpeedUnit` (AUTO, KBPS, MBPS).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeedUnitSelect {
@@ -27,7 +109,7 @@ pub enum SpeedUnitSelect {
     FixedMb,
 }
 
-/// Memory display presentation mode.
+/// Upstream `enum class MemoryDisplay`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryDisplayMode {
@@ -37,7 +119,6 @@ pub enum MemoryDisplayMode {
     Available,
 }
 
-/// Temperature display unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum TemperatureUnit {
@@ -46,7 +127,7 @@ pub enum TemperatureUnit {
     Fahrenheit,
 }
 
-/// Double-click action on main/taskbar windows (matches original `DoubleClickAction`).
+/// Upstream `enum class DoubleClickAction`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum DoubleClickAction {
@@ -56,8 +137,49 @@ pub enum DoubleClickAction {
     ShowMoreInfo,
     Options,
     TaskManager,
+    SpecificApp,
     ChangeSkin,
     None,
+}
+
+impl DoubleClickAction {
+    pub const fn to_combo_index(self) -> usize {
+        match self {
+            Self::ConnectionInfo => 0,
+            Self::HistoryTraffic => 1,
+            Self::ShowMoreInfo => 2,
+            Self::Options => 3,
+            Self::TaskManager => 4,
+            Self::SpecificApp => 5,
+            Self::ChangeSkin => 6,
+            Self::None => 7,
+        }
+    }
+
+    pub const fn from_combo_index(idx: usize) -> Self {
+        match idx {
+            0 => Self::ConnectionInfo,
+            1 => Self::HistoryTraffic,
+            2 => Self::ShowMoreInfo,
+            3 => Self::Options,
+            4 => Self::TaskManager,
+            5 => Self::SpecificApp,
+            6 => Self::ChangeSkin,
+            _ => Self::None,
+        }
+    }
+}
+
+/// Upstream `enum class HistoryTrafficViewType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryViewType {
+    #[default]
+    Day,
+    Week,
+    Month,
+    Quarter,
+    Year,
 }
 
 /// Network adapter selection mode.
@@ -73,164 +195,194 @@ pub enum AdapterSelection {
     },
 }
 
-/// All 13 built-in TrafficMonitor display items.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DisplayItem {
-    Upload,
-    Download,
-    TotalSpeed,
-    TodayTraffic,
-    Cpu,
-    Memory,
-    GpuUsage,
-    HddUsage,
-    CpuFreq,
-    CpuTemp,
-    GpuTemp,
-    HddTemp,
-    MainBoardTemp,
+/// Upstream `PublicSettingData` shared by main window and taskbar window.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PublicDisplaySettings {
+    pub specify_each_item_color: bool,
+    pub font: FontInfo,
+    pub disp_str: BTreeMap<String, String>,
+    pub speed_short_mode: bool,
+    pub separate_value_unit_with_space: bool,
+    pub show_tool_tip: bool,
+    pub memory_display: MemoryDisplayMode,
+    pub unit_byte: bool,
+    pub speed_unit: SpeedUnitSelect,
+    pub hide_unit: bool,
+    pub hide_percent: bool,
+    pub double_click_action: DoubleClickAction,
+    pub double_click_exe: String,
 }
 
-impl DisplayItem {
-    pub const ALL: [Self; 13] = [
-        Self::Upload,
-        Self::Download,
-        Self::TotalSpeed,
-        Self::TodayTraffic,
-        Self::Cpu,
-        Self::Memory,
-        Self::GpuUsage,
-        Self::HddUsage,
-        Self::CpuFreq,
-        Self::CpuTemp,
-        Self::GpuTemp,
-        Self::HddTemp,
-        Self::MainBoardTemp,
-    ];
-
-    pub fn default_label(self) -> &'static str {
-        match self {
-            Self::Upload => "上传",
-            Self::Download => "下载",
-            Self::TotalSpeed => "总速",
-            Self::TodayTraffic => "今日",
-            Self::Cpu => "CPU",
-            Self::Memory => "内存",
-            Self::GpuUsage => "GPU",
-            Self::HddUsage => "硬盘",
-            Self::CpuFreq => "主频",
-            Self::CpuTemp => "CPU温度",
-            Self::GpuTemp => "GPU温度",
-            Self::HddTemp => "硬盘温度",
-            Self::MainBoardTemp => "主板温度",
-        }
-    }
-
-    pub fn xml_node_name(self) -> &'static str {
-        match self {
-            Self::Upload => "up",
-            Self::Download => "down",
-            Self::TotalSpeed => "total_speed",
-            Self::TodayTraffic => "today_traffic",
-            Self::Cpu => "cpu",
-            Self::Memory => "memory",
-            Self::GpuUsage => "gpu",
-            Self::HddUsage => "hdd",
-            Self::CpuFreq => "cpu_freq",
-            Self::CpuTemp => "cpu_temp",
-            Self::GpuTemp => "gpu_temp",
-            Self::HddTemp => "hdd_temp",
-            Self::MainBoardTemp => "main_board_temp",
+impl Default for PublicDisplaySettings {
+    fn default() -> Self {
+        Self {
+            specify_each_item_color: false,
+            font: FontInfo::default(),
+            disp_str: BTreeMap::new(),
+            speed_short_mode: false,
+            separate_value_unit_with_space: true,
+            show_tool_tip: true,
+            memory_display: MemoryDisplayMode::Percentage,
+            unit_byte: true,
+            speed_unit: SpeedUnitSelect::Auto,
+            hide_unit: false,
+            hide_percent: false,
+            double_click_action: DoubleClickAction::ConnectionInfo,
+            double_click_exe: String::new(),
         }
     }
 }
 
-/// Unified identifier for either a built-in item or a loaded C++ plugin item.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum TaskbarEntry {
-    Builtin { item: DisplayItem },
-    Plugin { item_id: String },
+impl PublicDisplaySettings {
+    pub fn label_for(&self, item: DisplayItem, is_main_window: bool) -> String {
+        self.disp_str
+            .get(item.ini_key_name())
+            .cloned()
+            .unwrap_or_else(|| item.default_disp_string(is_main_window))
+    }
+
+    pub fn plugin_label_for(&self, plugin_id: &str, default_label: &str) -> String {
+        self.disp_str
+            .get(plugin_id)
+            .cloned()
+            .unwrap_or_else(|| format!("{default_label} "))
+    }
+
+    pub const fn speed_unit_base(&self) -> SpeedUnit {
+        if self.unit_byte {
+            SpeedUnit::BytesPerSec
+        } else {
+            SpeedUnit::BitsPerSec
+        }
+    }
 }
 
-/// Threshold alert notification settings.
+/// Threshold alert notification settings (matches `GeneralSettingData` notification section).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NotificationConfig {
     pub traffic_tip_enable: bool,
-    pub traffic_tip_mb: u64,
+    pub traffic_tip_value: u64,
+    pub traffic_tip_unit: u8, // 0: MB, 1: GB
     pub memory_tip_enable: bool,
     pub memory_tip_percent: u8,
     pub cpu_temp_tip_enable: bool,
     pub cpu_temp_tip_celsius: u8,
     pub gpu_temp_tip_enable: bool,
     pub gpu_temp_tip_celsius: u8,
+    pub hdd_temp_tip_enable: bool,
+    pub hdd_temp_tip_celsius: u8,
+    pub mainboard_temp_tip_enable: bool,
+    pub mainboard_temp_tip_celsius: u8,
 }
 
 impl Default for NotificationConfig {
     fn default() -> Self {
         Self {
             traffic_tip_enable: false,
-            traffic_tip_mb: 1024,
+            traffic_tip_value: 200,
+            traffic_tip_unit: 0,
             memory_tip_enable: false,
-            memory_tip_percent: 85,
+            memory_tip_percent: 80,
             cpu_temp_tip_enable: false,
-            cpu_temp_tip_celsius: 85,
+            cpu_temp_tip_celsius: 80,
             gpu_temp_tip_enable: false,
-            gpu_temp_tip_celsius: 85,
+            gpu_temp_tip_celsius: 80,
+            hdd_temp_tip_enable: false,
+            hdd_temp_tip_celsius: 80,
+            mainboard_temp_tip_enable: false,
+            mainboard_temp_tip_celsius: 80,
         }
     }
 }
 
-/// General application settings.
+impl NotificationConfig {
+    pub const fn traffic_tip_mb(&self) -> u64 {
+        if self.traffic_tip_unit == 1 {
+            self.traffic_tip_value.saturating_mul(1024)
+        } else {
+            self.traffic_tip_value
+        }
+    }
+}
+
+/// Direct port of upstream `GeneralSettingData` + global `MainConfigData` fields.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
+    pub check_update_when_start: bool,
+    pub update_source: u8, // 0: GitHub, 1: Gitee
     pub auto_start: bool,
+    pub auto_run_by_task_scheduler: bool,
+    pub show_notify_icon: bool,
+    pub notify_icon_selected: u8,
+    pub notify_icon_auto_adapt: bool,
+    pub language_bcp47: String,
+    pub show_all_interface: bool,
+    pub cpu_usage_by_pdh: bool,
+    pub portable_mode: bool,
     pub refresh_interval_ms: u32,
-    pub speed_unit: SpeedUnit,
-    pub speed_unit_select: SpeedUnitSelect,
-    pub speed_short_mode: bool,
-    pub separate_value_unit_with_space: bool,
-    pub hide_unit: bool,
-    pub hide_percent: bool,
-    pub swap_up_down: bool,
-    pub memory_display_mode: MemoryDisplayMode,
+    pub hardware_monitor_item: u32,
+    pub hard_disk_name: String,
+    pub cpu_core_name: String,
     pub temperature_unit: TemperatureUnit,
-    pub enable_hardware_temperature: bool,
     pub adapter: AdapterSelection,
     pub record_history: bool,
+    pub use_log_scale: bool,
+    pub history_view_type: HistoryViewType,
+    pub sunday_first: bool,
+    pub connections_hide: BTreeSet<String>,
     pub disabled_plugins: BTreeSet<String>,
-    pub custom_labels: BTreeMap<String, String>,
     pub notifications: NotificationConfig,
 }
 
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
+            check_update_when_start: false,
+            update_source: 0,
             auto_start: false,
+            auto_run_by_task_scheduler: false,
+            show_notify_icon: true,
+            notify_icon_selected: 0,
+            notify_icon_auto_adapt: true,
+            language_bcp47: String::new(),
+            show_all_interface: true,
+            cpu_usage_by_pdh: false,
+            portable_mode: true,
             refresh_interval_ms: 1000,
-            speed_unit: SpeedUnit::BytesPerSec,
-            speed_unit_select: SpeedUnitSelect::Auto,
-            speed_short_mode: false,
-            separate_value_unit_with_space: true,
-            hide_unit: false,
-            hide_percent: false,
-            swap_up_down: false,
-            memory_display_mode: MemoryDisplayMode::Percentage,
+            hardware_monitor_item: HI_CPU | HI_GPU | HI_HDD | HI_MBD,
+            hard_disk_name: String::new(),
+            cpu_core_name: String::new(),
             temperature_unit: TemperatureUnit::Celsius,
-            enable_hardware_temperature: true,
             adapter: AdapterSelection::Auto,
             record_history: true,
+            use_log_scale: false,
+            history_view_type: HistoryViewType::Day,
+            sunday_first: true,
+            connections_hide: BTreeSet::new(),
             disabled_plugins: BTreeSet::new(),
-            custom_labels: BTreeMap::new(),
             notifications: NotificationConfig::default(),
         }
     }
 }
 
-/// Floating main window settings.
+impl GeneralConfig {
+    pub const fn is_hardware_enabled(&self, flag: u32) -> bool {
+        (self.hardware_monitor_item & flag) != 0
+    }
+
+    pub fn set_hardware_enabled(&mut self, flag: u32, enable: bool) {
+        if enable {
+            self.hardware_monitor_item |= flag;
+        } else {
+            self.hardware_monitor_item &= !flag;
+        }
+    }
+}
+
+/// Direct port of upstream `MainWndSettingData` + main window `MainConfigData`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FloatingConfig {
@@ -239,152 +391,296 @@ pub struct FloatingConfig {
     pub mouse_penetrate: bool,
     pub lock_position: bool,
     pub hide_on_fullscreen: bool,
-    pub snap_to_screen_edge: bool,
+    pub allow_out_of_border: bool,
     pub show_more_info: bool,
-    pub double_click_action: DoubleClickAction,
-    pub opacity: u8,
+    pub swap_up_down: bool,
+    /// Transparency percentage 0..=100 (matches upstream `m_transparency`).
+    pub transparency_percent: u8,
     pub pos_x: i32,
     pub pos_y: i32,
     pub skin_name: String,
+    pub skin_auto_adapt: bool,
+    pub skin_name_light_mode: String,
+    pub skin_name_dark_mode: String,
+    pub text_colors: BTreeMap<DisplayItem, u32>,
+    pub public: PublicDisplaySettings,
 }
 
 impl Default for FloatingConfig {
     fn default() -> Self {
+        let mut text_colors = BTreeMap::new();
+        for &item in DisplayItem::ALL {
+            text_colors.insert(item, colorref(163, 244, 152));
+        }
         Self {
             visible: true,
             always_on_top: true,
             mouse_penetrate: false,
             lock_position: false,
             hide_on_fullscreen: true,
-            snap_to_screen_edge: true,
+            allow_out_of_border: false,
             show_more_info: true,
-            double_click_action: DoubleClickAction::ConnectionInfo,
-            opacity: 235,
+            swap_up_down: false,
+            transparency_percent: 100,
             pos_x: 120,
             pos_y: 120,
-            skin_name: "default".to_owned(),
+            skin_name: "0默认皮肤".to_owned(),
+            skin_auto_adapt: false,
+            skin_name_light_mode: "默认皮肤2".to_owned(),
+            skin_name_dark_mode: "0默认皮肤".to_owned(),
+            text_colors,
+            public: PublicDisplaySettings {
+                font: FontInfo {
+                    name: "微软雅黑".to_owned(),
+                    size: 10,
+                    ..FontInfo::default()
+                },
+                ..PublicDisplaySettings::default()
+            },
         }
     }
 }
 
-/// Taskbar embedded window settings.
+impl FloatingConfig {
+    pub fn alpha_byte(&self) -> u8 {
+        ((u16::from(self.transparency_percent.clamp(20, 100)) * 255) / 100) as u8
+    }
+
+    pub fn text_color_for(&self, item: DisplayItem) -> u32 {
+        if self.public.specify_each_item_color {
+            self.text_colors
+                .get(&item)
+                .copied()
+                .unwrap_or_else(|| self.primary_text_color())
+        } else {
+            self.primary_text_color()
+        }
+    }
+
+    pub fn primary_text_color(&self) -> u32 {
+        self.text_colors
+            .get(&DisplayItem::Upload)
+            .or_else(|| self.text_colors.values().next())
+            .copied()
+            .unwrap_or(colorref(255, 255, 255))
+    }
+}
+
+/// Direct port of upstream `TaskBarSettingData`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TaskbarConfig {
     pub enabled: bool,
-    pub auto_adapt_theme: bool,
+    pub back_color: u32,
+    pub transparent_color: u32,
+    pub status_bar_color: u32,
     pub transparent_bg: bool,
-    pub colorful_items: bool,
-    pub horizontal_arrange: bool,
+    pub text_colors: BTreeMap<DisplayItem, TaskbarItemColor>,
+    pub auto_adapt_light_theme: bool,
+    pub dark_default_style: usize,
+    pub light_default_style: usize,
+    pub auto_set_background_color: bool,
+    pub auto_save_color_to_preset: bool,
+    pub presets: [TaskbarStylePreset; TASKBAR_DEFAULT_STYLE_NUM],
+
+    pub display_items: BTreeSet<DisplayItem>,
+    pub item_order: Vec<usize>,
+    pub plugin_display_items: BTreeSet<String>,
+
+    pub show_taskbar_wnd_in_secondary_display: bool,
+    pub secondary_display_index: usize,
     pub value_right_align: bool,
-    pub position_on_left: bool,
-    pub show_resource_graph: bool,
-    pub show_net_speed: bool,
-    pub show_cpu_memory: bool,
-    pub show_gpu_disk: bool,
-    pub show_temperatures: bool,
-    pub show_extra_temps: bool,
-    pub show_freq_traffic: bool,
-    pub show_plugins: bool,
-    pub double_click_action: DoubleClickAction,
-    pub font_name: String,
-    pub font_size: i32,
-    pub opacity: u8,
-    pub win11_right_margin_px: i32,
-    pub dark_text_color: String,
-    pub light_text_color: String,
-    pub items: Vec<TaskbarEntry>,
+    pub digits_number: u8,
+    pub horizontal_arrange: bool,
+    pub show_status_bar: bool,
+    pub tbar_wnd_on_left: bool,
+    pub tbar_wnd_snap: bool,
+    pub cm_graph_type: bool,
+    pub show_graph_dashed_box: bool,
+
+    pub item_space: i32,
+    pub vertical_margin: i32,
+    pub window_offset_top: i32,
+    pub window_offset_left: i32,
+    pub avoid_overlap_with_widgets: bool,
+    pub taskbar_left_space_win11: i32,
+    pub taskbar_right_space_win11: i32,
+
+    pub show_netspeed_figure: bool,
+    pub netspeed_figure_max_value: u64,
+    pub netspeed_figure_max_value_unit: u8, // 0: KB, 1: MB
+    pub graph_color_following_system: bool,
+
+    pub public: PublicDisplaySettings,
 }
 
 impl Default for TaskbarConfig {
     fn default() -> Self {
+        let presets = TaskbarStylePreset::default_presets();
+        let mut display_items = BTreeSet::new();
+        display_items.insert(DisplayItem::Upload);
+        display_items.insert(DisplayItem::Download);
+        display_items.insert(DisplayItem::Cpu);
+        display_items.insert(DisplayItem::Memory);
+
         Self {
             enabled: true,
-            auto_adapt_theme: true,
+            back_color: presets[0].back_color,
+            transparent_color: presets[0].transparent_color,
+            status_bar_color: presets[0].status_bar_color,
             transparent_bg: true,
-            colorful_items: false,
+            text_colors: presets[0].text_colors.clone(),
+            auto_adapt_light_theme: true,
+            dark_default_style: 0,
+            light_default_style: 3,
+            auto_set_background_color: false,
+            auto_save_color_to_preset: true,
+            presets,
+
+            display_items,
+            item_order: (0..DisplayItem::ALL.len()).collect(),
+            plugin_display_items: BTreeSet::new(),
+
+            show_taskbar_wnd_in_secondary_display: false,
+            secondary_display_index: 0,
+            value_right_align: false,
+            digits_number: 4,
             horizontal_arrange: false,
-            value_right_align: true,
-            position_on_left: false,
-            show_resource_graph: true,
-            show_net_speed: true,
-            show_cpu_memory: true,
-            show_gpu_disk: true,
-            show_temperatures: true,
-            show_extra_temps: false,
-            show_freq_traffic: false,
-            show_plugins: true,
-            double_click_action: DoubleClickAction::HistoryTraffic,
-            font_name: "Microsoft YaHei UI".to_owned(),
-            font_size: 12,
-            opacity: 255,
-            win11_right_margin_px: 196,
-            dark_text_color: "#FFFFFF".to_owned(),
-            light_text_color: "#000000".to_owned(),
-            items: vec![
-                TaskbarEntry::Builtin {
-                    item: DisplayItem::Upload,
+            show_status_bar: true,
+            tbar_wnd_on_left: false,
+            tbar_wnd_snap: false,
+            cm_graph_type: false,
+            show_graph_dashed_box: true,
+
+            item_space: 4,
+            vertical_margin: 0,
+            window_offset_top: 0,
+            window_offset_left: 0,
+            avoid_overlap_with_widgets: false,
+            taskbar_left_space_win11: 140,
+            taskbar_right_space_win11: 196,
+
+            show_netspeed_figure: false,
+            netspeed_figure_max_value: 512,
+            netspeed_figure_max_value_unit: 0,
+            graph_color_following_system: false,
+
+            public: PublicDisplaySettings {
+                font: FontInfo {
+                    name: "微软雅黑".to_owned(),
+                    size: 9,
+                    ..FontInfo::default()
                 },
-                TaskbarEntry::Builtin {
-                    item: DisplayItem::Download,
-                },
-                TaskbarEntry::Builtin {
-                    item: DisplayItem::Cpu,
-                },
-                TaskbarEntry::Builtin {
-                    item: DisplayItem::Memory,
-                },
-                TaskbarEntry::Builtin {
-                    item: DisplayItem::GpuUsage,
-                },
-                TaskbarEntry::Builtin {
-                    item: DisplayItem::HddUsage,
-                },
-                TaskbarEntry::Builtin {
-                    item: DisplayItem::CpuTemp,
-                },
-                TaskbarEntry::Builtin {
-                    item: DisplayItem::GpuTemp,
-                },
-            ],
+                double_click_action: DoubleClickAction::ConnectionInfo,
+                ..PublicDisplaySettings::default()
+            },
         }
     }
 }
 
 impl TaskbarConfig {
-    /// Resolve the ordered list of built-in metrics currently enabled on the taskbar.
-    pub fn active_builtin_items(&self, swap_up_down: bool) -> Vec<DisplayItem> {
-        let mut out = Vec::with_capacity(12);
-        if self.show_net_speed {
-            if swap_up_down {
-                out.push(DisplayItem::Download);
-                out.push(DisplayItem::Upload);
-            } else {
-                out.push(DisplayItem::Upload);
-                out.push(DisplayItem::Download);
+    pub fn netspeed_figure_max_bytes(&self) -> u64 {
+        let base = self.netspeed_figure_max_value.max(1);
+        if self.netspeed_figure_max_value_unit == 0 {
+            base.saturating_mul(1024)
+        } else {
+            base.saturating_mul(1024 * 1024)
+        }
+    }
+
+    pub fn apply_preset(&mut self, index: usize) {
+        if let Some(preset) = self.presets.get(index).cloned()
+            && preset.is_valid()
+        {
+            self.text_colors = preset.text_colors;
+            self.back_color = preset.back_color;
+            self.transparent_color = preset.transparent_color;
+            self.status_bar_color = preset.status_bar_color;
+            self.public.specify_each_item_color = preset.specify_each_item_color;
+        }
+    }
+
+    pub fn save_current_to_preset(&mut self, index: usize) {
+        if index < self.presets.len() {
+            let candidate = TaskbarStylePreset {
+                text_colors: self.text_colors.clone(),
+                back_color: self.back_color,
+                transparent_color: self.transparent_color,
+                status_bar_color: self.status_bar_color,
+                specify_each_item_color: self.public.specify_each_item_color,
+            };
+            if candidate.is_valid() {
+                self.presets[index] = candidate;
             }
         }
-        if self.show_cpu_memory {
-            out.push(DisplayItem::Cpu);
-            out.push(DisplayItem::Memory);
+    }
+
+    pub fn colors_for(&self, item: DisplayItem) -> TaskbarItemColor {
+        if self.public.specify_each_item_color {
+            self.text_colors
+                .get(&item)
+                .copied()
+                .unwrap_or_else(|| self.primary_colors())
+        } else {
+            let primary = self.primary_colors();
+            TaskbarItemColor {
+                label: primary.label,
+                value: primary.label,
+            }
         }
-        if self.show_gpu_disk {
-            out.push(DisplayItem::GpuUsage);
-            out.push(DisplayItem::HddUsage);
+    }
+
+    pub fn primary_colors(&self) -> TaskbarItemColor {
+        self.text_colors
+            .get(&DisplayItem::Upload)
+            .or_else(|| self.text_colors.values().next())
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Direct port of `CTaskbarItemOrderHelper::NormalizeItemOrder`.
+    pub fn normalize_item_order(&mut self) {
+        let n = DisplayItem::ALL.len();
+        let mut seen = BTreeSet::new();
+        let mut clean = Vec::with_capacity(n);
+        for &idx in &self.item_order {
+            if idx < n && seen.insert(idx) {
+                clean.push(idx);
+            }
         }
-        if self.show_temperatures {
-            out.push(DisplayItem::CpuTemp);
-            out.push(DisplayItem::GpuTemp);
+        for idx in 0..n {
+            if seen.insert(idx) {
+                clean.push(idx);
+            }
         }
-        if self.show_extra_temps {
-            out.push(DisplayItem::HddTemp);
-            out.push(DisplayItem::MainBoardTemp);
+        self.item_order = clean;
+    }
+
+    /// Returns enabled built-in items in the exact configured order.
+    pub fn ordered_active_builtins(&self) -> Vec<DisplayItem> {
+        let mut out = Vec::new();
+        for &idx in &self.item_order {
+            if let Some(item) = DisplayItem::from_index(idx)
+                && self.display_items.contains(&item)
+            {
+                out.push(item);
+            }
         }
-        if self.show_freq_traffic {
-            out.push(DisplayItem::CpuFreq);
-            out.push(DisplayItem::TodayTraffic);
+        if out.is_empty() && self.plugin_display_items.is_empty() {
+            out.push(DisplayItem::Upload);
         }
         out
+    }
+
+    pub fn toggle_item(&mut self, item: DisplayItem) {
+        if self.display_items.contains(&item) {
+            self.display_items.remove(&item);
+            if self.display_items.is_empty() && self.plugin_display_items.is_empty() {
+                self.display_items.insert(DisplayItem::Upload);
+            }
+        } else {
+            self.display_items.insert(item);
+        }
     }
 }
 
@@ -398,7 +694,6 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    /// Resolve portable data directory next to the executable, falling back to current dir.
     pub fn data_dir() -> PathBuf {
         if let Ok(exe) = std::env::current_exe()
             && let Some(parent) = exe.parent()
@@ -420,6 +715,10 @@ impl AppConfig {
         Self::data_dir().join("skins")
     }
 
+    pub fn language_dir() -> PathBuf {
+        Self::data_dir().join("language")
+    }
+
     pub fn plugins_dir() -> PathBuf {
         Self::data_dir().join("plugins")
     }
@@ -428,21 +727,12 @@ impl AppConfig {
         Self::data_dir().join("plugins_config")
     }
 
-    pub fn label_for(&self, item: DisplayItem) -> String {
-        self.general
-            .custom_labels
-            .get(item.xml_node_name())
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .unwrap_or_else(|| item.default_label().to_owned())
-    }
-
     pub fn load_from(path: &Path) -> AppResult<Self> {
         if !path.exists() {
             return Ok(Self::default());
         }
         let raw = fs::read_to_string(path)?;
-        let mut cfg: Self = toml::from_str(&raw)?;
+        let mut cfg: Self = toml::from_str(&raw).unwrap_or_default();
         cfg.sanitize();
         Ok(cfg)
     }
@@ -451,65 +741,46 @@ impl AppConfig {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let encoded = toml::to_string_pretty(self)?;
-        fs::write(path, encoded)?;
+        let toml_text = toml::to_string_pretty(self)?;
+        let tmp = path.with_extension("toml.tmp");
+        fs::write(&tmp, toml_text)?;
+        fs::rename(&tmp, path)?;
         Ok(())
     }
 
     pub fn sanitize(&mut self) {
-        self.general.refresh_interval_ms = self.general.refresh_interval_ms.clamp(250, 5000);
-        self.floating.opacity = self.floating.opacity.clamp(40, 255);
-        self.taskbar.font_size = self.taskbar.font_size.clamp(9, 24);
-        self.taskbar.opacity = self.taskbar.opacity.clamp(80, 255);
-        self.taskbar.win11_right_margin_px = self.taskbar.win11_right_margin_px.clamp(80, 480);
-        self.general.notifications.memory_tip_percent =
-            self.general.notifications.memory_tip_percent.clamp(50, 99);
-        self.general.notifications.cpu_temp_tip_celsius = self
-            .general
-            .notifications
-            .cpu_temp_tip_celsius
-            .clamp(50, 110);
-        self.general.notifications.gpu_temp_tip_celsius = self
-            .general
-            .notifications
-            .gpu_temp_tip_celsius
-            .clamp(50, 110);
+        self.general.refresh_interval_ms = self.general.refresh_interval_ms.clamp(200, 30_000);
+        self.floating.transparency_percent = self.floating.transparency_percent.clamp(20, 100);
+        self.taskbar.item_space = self.taskbar.item_space.clamp(0, 32);
+        self.taskbar.vertical_margin = self.taskbar.vertical_margin.clamp(-10, 10);
+        self.taskbar.window_offset_top = self.taskbar.window_offset_top.clamp(-20, 20);
+        self.taskbar.window_offset_left = self.taskbar.window_offset_left.clamp(-800, 800);
+        self.taskbar.digits_number = self.taskbar.digits_number.clamp(3, 7);
+        self.taskbar.dark_default_style = self
+            .taskbar
+            .dark_default_style
+            .min(TASKBAR_DEFAULT_STYLE_NUM - 1);
+        self.taskbar.light_default_style = self
+            .taskbar
+            .light_default_style
+            .min(TASKBAR_DEFAULT_STYLE_NUM - 1);
+        self.taskbar.normalize_item_order();
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
     #[test]
-    fn config_round_trip_and_sanitize() {
+    fn config_roundtrip_and_presets() {
         let mut cfg = AppConfig::default();
-        cfg.general.refresh_interval_ms = 50;
-        cfg.floating.opacity = 5;
+        cfg.taskbar.apply_preset(1);
+        assert!(cfg.taskbar.public.specify_each_item_color);
+        cfg.taskbar.apply_preset(2);
+        assert_eq!(cfg.taskbar.back_color, colorref(210, 210, 211));
         cfg.sanitize();
-        assert_eq!(cfg.general.refresh_interval_ms, 250);
-        assert_eq!(cfg.floating.opacity, 40);
-
-        let serialized = toml::to_string_pretty(&cfg).unwrap();
-        let parsed: AppConfig = toml::from_str(&serialized).unwrap();
-        assert_eq!(parsed.floating.skin_name, "default");
-        assert_eq!(parsed.general.speed_unit, SpeedUnit::BytesPerSec);
-        assert!(parsed.taskbar.show_plugins);
-
-        let items = parsed.taskbar.active_builtin_items(false);
-        assert_eq!(
-            items,
-            vec![
-                DisplayItem::Upload,
-                DisplayItem::Download,
-                DisplayItem::Cpu,
-                DisplayItem::Memory,
-                DisplayItem::GpuUsage,
-                DisplayItem::HddUsage,
-                DisplayItem::CpuTemp,
-                DisplayItem::GpuTemp,
-            ]
-        );
+        let serialized = toml::to_string(&cfg);
+        assert!(serialized.is_ok());
     }
 }

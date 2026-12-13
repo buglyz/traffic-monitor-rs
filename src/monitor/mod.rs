@@ -9,6 +9,7 @@ use std::path::Path;
 
 use crate::config::AppConfig;
 
+pub use self::network::AdapterInfo as AdapterSnapshot;
 use self::history::{TrafficHistory, TrafficSummary};
 use self::network::{AdapterInfo, NetworkMonitor};
 use self::pdh::{HardwareMetrics, PdhMonitor};
@@ -65,7 +66,7 @@ impl SystemMonitor {
         let net = self.network.sample(&config.general.adapter);
         let sys = self.system.sample();
         let hw = self.pdh.sample();
-        let temps = if config.general.enable_hardware_temperature {
+        let temps = if config.general.hardware_monitor_item != 0 {
             self.temperatures.snapshot()
         } else {
             TemperatureSnapshot::default()

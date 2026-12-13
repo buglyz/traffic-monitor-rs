@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::config::{AppConfig, DisplayItem};
 use crate::monitor::MonitorSnapshot;
-use crate::monitor::format::{format_bytes, format_item_value};
+use crate::monitor::format::{format_bytes, format_item_value_for};
 use crate::plugin::abi::{
     ITrafficMonitorRaw, ITrafficMonitorVTable, MI_CPU, MI_CPU_FREQ, MI_CPU_TEMP, MI_DOWN,
     MI_GPU_TEMP, MI_GPU_USAGE, MI_HDD_TEMP, MI_HDD_USAGE, MI_MAIN_BOARD_TEMP, MI_MEMORY,
@@ -158,7 +158,7 @@ unsafe extern "C" fn host_get_monitor_value(this: *mut ITrafficMonitorRaw, item:
 unsafe extern "C" fn host_get_monitor_value_string(
     this: *mut ITrafficMonitorRaw,
     item: i32,
-    _is_main_window: i32,
+    is_main_window: i32,
 ) -> *const u16 {
     // SAFETY: `this` points to `TrafficMonitorHost`.
     let Some(host) = (unsafe { host_ref(this) }) else {
@@ -167,18 +167,19 @@ unsafe extern "C" fn host_get_monitor_value_string(
     let (Ok(snap), Ok(cfg)) = (host.snapshot.try_borrow(), host.config.try_borrow()) else {
         return host.empty_wide.as_ptr();
     };
+    let main_wnd = is_main_window != 0;
     let formatted = match item {
-        MI_UP => format_item_value(DisplayItem::Upload, &snap, &cfg),
-        MI_DOWN => format_item_value(DisplayItem::Download, &snap, &cfg),
-        MI_CPU => format_item_value(DisplayItem::Cpu, &snap, &cfg),
-        MI_MEMORY => format_item_value(DisplayItem::Memory, &snap, &cfg),
-        MI_GPU_USAGE => format_item_value(DisplayItem::GpuUsage, &snap, &cfg),
-        MI_CPU_TEMP => format_item_value(DisplayItem::CpuTemp, &snap, &cfg),
-        MI_GPU_TEMP => format_item_value(DisplayItem::GpuTemp, &snap, &cfg),
-        MI_HDD_TEMP => format_item_value(DisplayItem::HddTemp, &snap, &cfg),
-        MI_MAIN_BOARD_TEMP => format_item_value(DisplayItem::MainBoardTemp, &snap, &cfg),
-        MI_HDD_USAGE => format_item_value(DisplayItem::HddUsage, &snap, &cfg),
-        MI_CPU_FREQ => format_item_value(DisplayItem::CpuFreq, &snap, &cfg),
+        MI_UP => format_item_value_for(DisplayItem::Upload, &snap, &cfg, main_wnd),
+        MI_DOWN => format_item_value_for(DisplayItem::Download, &snap, &cfg, main_wnd),
+        MI_CPU => format_item_value_for(DisplayItem::Cpu, &snap, &cfg, main_wnd),
+        MI_MEMORY => format_item_value_for(DisplayItem::Memory, &snap, &cfg, main_wnd),
+        MI_GPU_USAGE => format_item_value_for(DisplayItem::GpuUsage, &snap, &cfg, main_wnd),
+        MI_CPU_TEMP => format_item_value_for(DisplayItem::CpuTemp, &snap, &cfg, main_wnd),
+        MI_GPU_TEMP => format_item_value_for(DisplayItem::GpuTemp, &snap, &cfg, main_wnd),
+        MI_HDD_TEMP => format_item_value_for(DisplayItem::HddTemp, &snap, &cfg, main_wnd),
+        MI_MAIN_BOARD_TEMP => format_item_value_for(DisplayItem::MainBoardTemp, &snap, &cfg, main_wnd),
+        MI_HDD_USAGE => format_item_value_for(DisplayItem::HddUsage, &snap, &cfg, main_wnd),
+        MI_CPU_FREQ => format_item_value_for(DisplayItem::CpuFreq, &snap, &cfg, main_wnd),
         MI_TODAY_UP_TRAFFIC => format_bytes(snap.traffic_summary.today.upload_bytes),
         MI_TODAY_DOWN_TRAFFIC => format_bytes(snap.traffic_summary.today.download_bytes),
         _ => String::new(),
@@ -235,13 +236,26 @@ unsafe extern "C" fn host_get_theme_color(this: *const ITrafficMonitorRaw) -> u3
 
 unsafe extern "C" fn host_get_string_res(
     this: *mut ITrafficMonitorRaw,
-    _key: *const u16,
-    _section: *const u16,
+    key: *const u16,
+    section: *const u16,
 ) -> *const u16 {
     // SAFETY: `this` points to `TrafficMonitorHost`.
-    unsafe { host_ref(this) }
-        .map(|h| h.empty_wide.as_ptr())
-        .unwrap_or(std::ptr::null())
+    let Some(host) = (unsafe { host_ref(this) }) else {
+        return std::ptr::null();
+    };
+    // SAFETY: `key` and `section` are NUL-terminated UTF-16 pointers from the plugin.
+    let key_s = unsafe { read_wide_ptr(key) };
+    let sec_s = unsafe { read_wide_ptr(section) };
+    let val = if sec_s.eq_ignore_ascii_case("menu") {
+        crate::i18n::load_menu_text(&key_s)
+    } else {
+        crate::i18n::load_text(&key_s)
+    };
+    if let Ok(mut buf) = host.value_buf.try_borrow_mut() {
+        *buf = to_wide(&val);
+        return buf.as_ptr();
+    }
+    host.empty_wide.as_ptr()
 }
 
 unsafe extern "C" fn host_get_main_window_hwnd(this: *mut ITrafficMonitorRaw) -> *mut c_void {

@@ -1,7 +1,17 @@
 #[cfg(windows)]
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND};
+pub mod resources;
+
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::HICON;
+pub use resources::{
+    copy_text_to_clipboard, current_module, load_app_icon, load_bitmap_resource,
+    load_icon_resource, load_notify_icon, open_url_or_file, pick_color_dialog, pick_font_dialog,
+    set_menu_item_hicon, set_menu_item_icon,
+};
+
+#[cfg(windows)]
+use windows::Win32::Foundation::{
+    BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, RECT,
+};
 
 /// Encode a Rust `&str` as a NUL-terminated UTF-16 vector for Win32 wide APIs.
 pub fn to_wide(value: &str) -> Vec<u16> {
@@ -49,13 +59,11 @@ impl Drop for SingleInstanceGuard {
     }
 }
 
-/// Enable Per-Monitor V2 DPI awareness for crisp rendering on high-DPI displays.
 #[cfg(windows)]
 pub fn enable_dpi_awareness() {
     use windows::Win32::UI::HiDpi::{
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
     };
-
     // SAFETY: Standard process startup call; failure on older Windows builds is harmless.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
@@ -63,7 +71,6 @@ pub fn enable_dpi_awareness() {
 #[cfg(not(windows))]
 pub fn enable_dpi_awareness() {}
 
-/// Query effective DPI for a window, defaulting to 96.
 #[cfg(windows)]
 pub fn get_window_dpi(hwnd: HWND) -> i32 {
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -76,10 +83,12 @@ pub fn get_window_dpi(hwnd: HWND) -> i32 {
     if dpi > 0 { dpi } else { 96 }
 }
 
-/// Detect whether another foreground application is currently running full-screen.
+pub fn scale_dpi(pixel: i32, dpi: i32) -> i32 {
+    pixel * dpi.max(96) / 96
+}
+
 #[cfg(windows)]
 pub fn is_foreground_fullscreen(ignore_hwnd: HWND) -> bool {
-    use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
     };
@@ -128,32 +137,15 @@ pub fn is_foreground_fullscreen(ignore_hwnd: HWND) -> bool {
     }
 }
 
-/// Launch Windows Task Manager (`taskmgr.exe`).
 #[cfg(windows)]
 pub fn open_task_manager() {
-    use windows::Win32::UI::Shell::ShellExecuteW;
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    use windows::core::PCWSTR;
-
-    let verb = to_wide("open");
-    let file = to_wide("taskmgr.exe");
-    // SAFETY: Launches built-in Windows Task Manager via ShellExecuteW.
-    unsafe {
-        let _ = ShellExecuteW(
-            HWND::default(),
-            PCWSTR(verb.as_ptr()),
-            PCWSTR(file.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        );
-    }
+    open_url_or_file("taskmgr.exe");
 }
 
-/// Detect whether the Windows taskbar currently uses the light theme.
+/// Direct port of `CWindowsSettingHelper::IsWindows10LightTheme`.
 #[cfg(windows)]
 pub fn is_system_light_theme() -> bool {
-    read_registry_dword(
+    read_hkcu_dword(
         "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
         "SystemUsesLightTheme",
     )
@@ -163,6 +155,77 @@ pub fn is_system_light_theme() -> bool {
 #[cfg(not(windows))]
 pub fn is_system_light_theme() -> bool {
     false
+}
+
+/// Direct port of `CWindowsSettingHelper::IsTaskbarCenterAlign`.
+#[cfg(windows)]
+pub fn is_taskbar_center_align() -> bool {
+    read_hkcu_dword(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "TaskbarAl",
+    )
+    .map_or(true, |v| v != 0)
+}
+
+/// Direct port of `CWindowsSettingHelper::IsTaskbarWidgetsBtnShown`.
+#[cfg(windows)]
+pub fn is_taskbar_widgets_shown() -> bool {
+    read_hkcu_dword(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "TaskbarDa",
+    )
+    .map_or(false, |v| v != 0)
+}
+
+/// Direct port of `CWindowsSettingHelper::IsTaskbarShowingInAllDisplays`.
+#[cfg(windows)]
+pub fn is_taskbar_showing_in_all_displays() -> bool {
+    read_hkcu_dword(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+        "MMTaskbarEnabled",
+    )
+    .map_or(true, |v| v != 0)
+}
+
+/// Direct port of `CCommon::GetWindowsThemeColor`.
+#[cfg(windows)]
+pub fn windows_theme_color() -> u32 {
+    use windows::Win32::Graphics::Dwm::DwmGetColorizationColor;
+
+    let mut color = 0u32;
+    let mut opaque = BOOL(0);
+    // SAFETY: Standard DWM color query.
+    if unsafe { DwmGetColorizationColor(&mut color, &mut opaque) }.is_ok() {
+        let r = ((color >> 16) & 0xFF) as u8;
+        let g = ((color >> 8) & 0xFF) as u8;
+        let b = (color & 0xFF) as u8;
+        crate::config::colorref(r, g, b)
+    } else {
+        crate::config::colorref(0, 120, 215)
+    }
+}
+
+/// Direct port of `CTaskbarHelper::GetAllSecondaryDisplayTaskbar`.
+#[cfg(windows)]
+pub fn secondary_taskbar_handles() -> Vec<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW};
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let mut buf = [0u16; 64];
+        // SAFETY: Valid window handle and stack buffer.
+        let len = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+        if String::from_utf16_lossy(&buf[..len]) == "Shell_SecondaryTrayWnd" {
+            // SAFETY: `lparam` points to caller's `Vec<HWND>`.
+            let out = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+            out.push(hwnd);
+        }
+        BOOL(1)
+    }
+
+    let mut result = Vec::new();
+    // SAFETY: `result` lives for the entire synchronous `EnumWindows` call.
+    let _ = unsafe { EnumWindows(Some(enum_proc), LPARAM((&mut result as *mut Vec<HWND>) as isize)) };
+    result
 }
 
 /// Detect Windows 11 (build >= 22000) via registry CurrentBuildNumber.
@@ -235,7 +298,7 @@ pub fn is_windows_11() -> bool {
 }
 
 #[cfg(windows)]
-fn read_registry_dword(subkey: &str, value_name: &str) -> Option<u32> {
+fn read_hkcu_dword(subkey: &str, value_name: &str) -> Option<u32> {
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
         RegQueryValueExW,
@@ -279,91 +342,4 @@ fn read_registry_dword(subkey: &str, value_name: &str) -> Option<u32> {
     // SAFETY: Close opened key.
     let _ = unsafe { RegCloseKey(hkey) };
     ok.then_some(data)
-}
-
-/// Generate a crisp 32x32 application & tray icon at runtime.
-#[cfg(windows)]
-pub fn create_app_icon() -> HICON {
-    use std::ffi::c_void;
-
-    use windows::Win32::Foundation::BOOL;
-    use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
-    use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, ICONINFO};
-
-    const SIZE: usize = 32;
-    let mut pixels = vec![0u8; SIZE * SIZE * 4];
-
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let idx = (y * SIZE + x) * 4;
-            let dx = x as i32 - 16;
-            let dy = y as i32 - 16;
-            let in_badge = dx.abs() <= 13 && dy.abs() <= 13 && (dx.abs() + dy.abs()) <= 22;
-            if in_badge {
-                pixels[idx] = 0x36;
-                pixels[idx + 1] = 0x26;
-                pixels[idx + 2] = 0x1E;
-                pixels[idx + 3] = 0xFF;
-            }
-        }
-    }
-
-    for y in 8..24 {
-        let half = if y < 14 { (y - 8) / 2 } else { 1 };
-        let cx = 11usize;
-        for x in cx.saturating_sub(half)..=(cx + half).min(SIZE - 1) {
-            set_bgra(&mut pixels, SIZE, x, y, 0x87, 0xE7, 0x7E, 0xFF);
-        }
-    }
-
-    for y in 8..24 {
-        let half = if y > 18 { (24 - y) / 2 } else { 1 };
-        let cx = 21usize;
-        for x in cx.saturating_sub(half)..=(cx + half).min(SIZE - 1) {
-            set_bgra(&mut pixels, SIZE, x, y, 0xFF, 0xC0, 0x79, 0xFF);
-        }
-    }
-
-    let mask_bits = [0u8; (SIZE * SIZE) / 8];
-
-    // SAFETY: `pixels` and `mask_bits` match the exact 32x32 bitmap dimensions.
-    unsafe {
-        let color_bmp = CreateBitmap(
-            SIZE as i32,
-            SIZE as i32,
-            1,
-            32,
-            Some(pixels.as_ptr().cast::<c_void>()),
-        );
-        let mask_bmp = CreateBitmap(
-            SIZE as i32,
-            SIZE as i32,
-            1,
-            1,
-            Some(mask_bits.as_ptr().cast::<c_void>()),
-        );
-        let info = ICONINFO {
-            fIcon: BOOL(1),
-            xHotspot: 0,
-            yHotspot: 0,
-            hbmMask: mask_bmp,
-            hbmColor: color_bmp,
-        };
-        let icon = CreateIconIndirect(&info).unwrap_or_default();
-        let _ = DeleteObject(color_bmp);
-        let _ = DeleteObject(mask_bmp);
-        icon
-    }
-}
-
-#[cfg(windows)]
-#[allow(clippy::too_many_arguments)]
-fn set_bgra(buf: &mut [u8], stride: usize, x: usize, y: usize, b: u8, g: u8, r: u8, a: u8) {
-    let idx = (y * stride + x) * 4;
-    if idx + 3 < buf.len() {
-        buf[idx] = b;
-        buf[idx + 1] = g;
-        buf[idx + 2] = r;
-        buf[idx + 3] = a;
-    }
 }

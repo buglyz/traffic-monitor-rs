@@ -1,69 +1,117 @@
+//! Direct port of upstream `TrafficMonitorDlg.cpp` + `SkinFile::DrawInfo` floating desktop window.
+
 #[cfg(windows)]
-mod win_floating {
-    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+mod win {
+    use std::cell::RefCell;
+
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, DT_CENTER, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
-        EndPaint, GetMonitorInfoW, HFONT, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-        PAINTSTRUCT,
+        GetMonitorInfoW, HBRUSH, HFONT, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+        SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
     };
-    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::Controls::{
+        TOOLTIPS_CLASSW, TTF_IDISHWND, TTF_SUBCLASS, TTTOOLINFOW, TTM_ADDTOOLW, TTM_SETMAXTIPWIDTH,
+        TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GWL_EXSTYLE,
-        GetWindowLongW, GetWindowRect, HMENU, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, LoadCursorW,
-        RegisterClassExW, SC_MOVE, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SendMessageW, SetTimer, SetWindowLongW, SetWindowPos, ShowWindow, WM_DESTROY,
-        WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_PAINT, WM_RBUTTONUP,
-        WM_SYSCOMMAND, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        CS_DBLCLKS, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
+        GWL_EXSTYLE, GetWindowLongW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
+        LoadCursorW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SendMessageW, SetWindowLongW, SetWindowPos, ShowWindow, WM_APP, WM_COMMAND,
+        WM_DESTROY, WM_EXITSIZEMOVE, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL,
+        WM_NCLBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
         WS_EX_TRANSPARENT, WS_POPUP,
     };
     use windows::core::PCWSTR;
 
-    use crate::config::{AppConfig, DisplayItem};
-    use crate::error::{AppError, AppResult};
+    use crate::config::{AppConfig, DisplayItem, colorref};
+    use crate::i18n::load_text;
     use crate::monitor::MonitorSnapshot;
-    use crate::monitor::format::{format_freq_mhz, format_item_value, format_temp};
+    use crate::monitor::format::{format_bytes, format_item_value_for};
     use crate::plugin::PluginManager;
-    use crate::plugin::drawer::GdiPluginDrawer;
-    use crate::skin::{SkinAlignment, SkinTheme, XmlSkinLayout, parse_hex_colorref};
-    use crate::ui::render::{LayeredSurface, create_alpha_font};
-    use crate::ui::{
-        CMD_TOGGLE_FLOATING, TIMER_REFRESH_ID, WM_TRAY_ICON, dispatch_command,
-        execute_double_click_action, on_refresh_tick, tray, with_controller, with_controller_mut,
+    use crate::plugin::abi::{
+        MF_MAIN_WND, MT_DBCLICKED, MT_LCLICKED, MT_RCLICKED, MT_WHEEL_DOWN, MT_WHEEL_UP,
     };
-    use crate::win32::{get_window_dpi, to_wide};
+    use crate::skin::SkinFile;
+    use crate::ui::render::{LayeredSurface, create_font_from_info, delete_font};
+    use crate::win32::{current_module, get_window_dpi, scale_dpi, to_wide};
 
-    const CLASS_NAME: &str = "TrafficMonitorRSFloatingWnd";
-    const HTCAPTION_DRAG: usize = 0x0002;
-    const EDGE_SNAP_PX: i32 = 16;
+    const FLOATING_CLASS: &str = "TrafficMonitorRsFloatingWnd";
+    const HTCAPTION: usize = 2;
 
-    fn scale_dpi(px_at_96: i32, dpi: i32) -> i32 {
-        ((px_at_96 * dpi.max(96)) + 48) / 96
+    pub const WM_FLOATING_RCLICK: u32 = WM_APP + 201;
+    pub const WM_FLOATING_DBLCLK: u32 = WM_APP + 202;
+    pub const WM_FLOATING_MOVED: u32 = WM_APP + 203;
+    pub const WM_FLOATING_PLUGIN_CLICK: u32 = WM_APP + 204;
+
+    #[derive(Clone)]
+    struct FloatingBridge {
+        owner_hwnd: HWND,
+        lock_position: bool,
+        allow_out_of_border: bool,
+        plugin_rects: Vec<(String, RECT)>,
+        last_clicked_plugin: Option<String>,
+        last_mouse_event: Option<(String, i32, i32, i32)>,
     }
 
-    pub fn create(cfg: &AppConfig, skin: &SkinTheme) -> AppResult<HWND> {
-        let class_wide = to_wide(CLASS_NAME);
-        let title_wide = to_wide("TrafficMonitor-RS");
+    thread_local! {
+        static BRIDGE: RefCell<FloatingBridge> = RefCell::new(FloatingBridge {
+            owner_hwnd: HWND::default(),
+            lock_position: false,
+            allow_out_of_border: false,
+            plugin_rects: Vec::new(),
+            last_clicked_plugin: None,
+            last_mouse_event: None,
+        });
+    }
 
-        // SAFETY: Registers window class once and creates the per-pixel layered popup window.
-        unsafe {
-            let hmodule = GetModuleHandleW(PCWSTR::null())
-                .map_err(|e| AppError::Win32(format!("GetModuleHandleW: {e}")))?;
-            let hinstance = HINSTANCE(hmodule.0);
-            let cursor = LoadCursorW(HINSTANCE::default(), IDC_ARROW).unwrap_or_default();
+    pub fn take_last_clicked_plugin() -> Option<String> {
+        BRIDGE
+            .try_with(|b| b.try_borrow().ok().and_then(|g| g.last_clicked_plugin.clone()))
+            .ok()
+            .flatten()
+    }
 
-            let wc = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+    pub fn take_last_mouse_event() -> Option<(String, i32, i32, i32)> {
+        BRIDGE
+            .try_with(|b| b.try_borrow_mut().ok().and_then(|mut g| g.last_mouse_event.take()))
+            .ok()
+            .flatten()
+    }
+
+    pub struct FloatingWindow {
+        hwnd: HWND,
+        tooltip_hwnd: HWND,
+        font: HFONT,
+        cached_font_key: String,
+        surface: Option<LayeredSurface>,
+        last_width: i32,
+        last_height: i32,
+        hidden_by_fullscreen: bool,
+    }
+
+    impl FloatingWindow {
+        pub fn create(owner_hwnd: HWND, cfg: &AppConfig, skin: &SkinFile) -> Option<Self> {
+            let hinst = current_module();
+            let class_w = to_wide(FLOATING_CLASS);
+            // SAFETY: Loading standard arrow cursor.
+            let cursor = unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default();
+            let wc = WNDCLASSW {
                 style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
-                lpfnWndProc: Some(wnd_proc),
-                hInstance: hinstance,
+                lpfnWndProc: Some(floating_wnd_proc),
+                hInstance: hinst.into(),
                 hCursor: cursor,
-                lpszClassName: PCWSTR(class_wide.as_ptr()),
+                hbrBackground: HBRUSH::default(),
+                lpszClassName: PCWSTR(class_w.as_ptr()),
                 ..Default::default()
             };
-            RegisterClassExW(&wc);
+            // SAFETY: Registering window class (harmless if already registered).
+            unsafe {
+                let _ = RegisterClassW(&wc);
+            }
 
-            let mut ex_style = WS_EX_TOOLWINDOW | WS_EX_LAYERED;
+            let mut ex_style = WS_EX_LAYERED | WS_EX_TOOLWINDOW;
             if cfg.floating.always_on_top {
                 ex_style |= WS_EX_TOPMOST;
             }
@@ -71,643 +119,630 @@ mod win_floating {
                 ex_style |= WS_EX_TRANSPARENT;
             }
 
-            let (base_w, base_h) = skin.active_dimensions(cfg.floating.show_more_info);
+            let (w, h) = skin.scaled_window_size(cfg.floating.show_more_info, 96);
+            let title_w = to_wide("TrafficMonitor");
+            // SAFETY: Creating layered popup window.
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    ex_style,
+                    PCWSTR(class_w.as_ptr()),
+                    PCWSTR(title_w.as_ptr()),
+                    WS_POPUP,
+                    cfg.floating.pos_x,
+                    cfg.floating.pos_y,
+                    w,
+                    h,
+                    None,
+                    None,
+                    hinst,
+                    None,
+                )
+            }
+            .ok()?;
 
-            let hwnd = CreateWindowExW(
-                ex_style,
-                PCWSTR(class_wide.as_ptr()),
-                PCWSTR(title_wide.as_ptr()),
-                WS_POPUP,
-                cfg.floating.pos_x,
-                cfg.floating.pos_y,
-                base_w,
-                base_h,
-                HWND::default(),
-                HMENU::default(),
-                hinstance,
+            let tooltip_hwnd = create_tooltip(hwnd);
+
+            let _ = BRIDGE.try_with(|b| {
+                if let Ok(mut g) = b.try_borrow_mut() {
+                    g.owner_hwnd = owner_hwnd;
+                    g.lock_position = cfg.floating.lock_position;
+                    g.allow_out_of_border = cfg.floating.allow_out_of_border;
+                }
+            });
+
+            let mut win = Self {
+                hwnd,
+                tooltip_hwnd,
+                font: HFONT::default(),
+                cached_font_key: String::new(),
+                surface: None,
+                last_width: 0,
+                last_height: 0,
+                hidden_by_fullscreen: false,
+            };
+            win.apply_style(cfg, skin);
+            Some(win)
+        }
+
+        pub fn hwnd(&self) -> HWND {
+            self.hwnd
+        }
+
+        pub fn apply_style(&mut self, cfg: &AppConfig, skin: &SkinFile) {
+            let _ = BRIDGE.try_with(|b| {
+                if let Ok(mut g) = b.try_borrow_mut() {
+                    g.lock_position = cfg.floating.lock_position;
+                    g.allow_out_of_border = cfg.floating.allow_out_of_border;
+                }
+            });
+
+            let dpi = get_window_dpi(self.hwnd);
+            let (w, h) = skin.scaled_window_size(cfg.floating.show_more_info, dpi);
+
+            // SAFETY: Updating extended styles and Z-order of our own HWND.
+            unsafe {
+                let mut ex = GetWindowLongW(self.hwnd, GWL_EXSTYLE) as u32;
+                ex |= WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0;
+                if cfg.floating.mouse_penetrate {
+                    ex |= WS_EX_TRANSPARENT.0;
+                } else {
+                    ex &= !WS_EX_TRANSPARENT.0;
+                }
+                SetWindowLongW(self.hwnd, GWL_EXSTYLE, ex as i32);
+
+                let z = if cfg.floating.always_on_top {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                };
+                let _ = SetWindowPos(self.hwnd, z, 0, 0, w, h, SWP_NOMOVE | SWP_NOACTIVATE);
+                if cfg.floating.visible && !self.hidden_by_fullscreen {
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                } else {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
+            }
+            if !cfg.floating.allow_out_of_border {
+                clamp_window_to_monitor(self.hwnd);
+            }
+        }
+
+        pub fn set_fullscreen_hidden(&mut self, hidden: bool, cfg: &AppConfig) {
+            if self.hidden_by_fullscreen == hidden {
+                return;
+            }
+            self.hidden_by_fullscreen = hidden;
+            // SAFETY: Show or hide our floating window without taking focus.
+            unsafe {
+                if cfg.floating.visible && !hidden {
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                } else {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
+            }
+        }
+
+        pub fn current_position(&self) -> Option<(i32, i32)> {
+            let mut rc = RECT::default();
+            // SAFETY: Reading our own window rect.
+            unsafe { GetWindowRect(self.hwnd, &mut rc) }.ok()?;
+            Some((rc.left, rc.top))
+        }
+
+        /// Direct port of `CSkinFile::DrawInfo` + `CSkinFile::DrawItemsInfo` + tooltip update.
+        pub fn render(&mut self, cfg: &AppConfig, snap: &MonitorSnapshot, skin: &SkinFile, plugins: &PluginManager) {
+            if !cfg.floating.visible || self.hidden_by_fullscreen {
+                return;
+            }
+            let dpi = get_window_dpi(self.hwnd);
+            let (w, h) = skin.scaled_window_size(cfg.floating.show_more_info, dpi);
+            if w <= 0 || h <= 0 {
+                return;
+            }
+
+            if w != self.last_width || h != self.last_height || self.surface.is_none() {
+                self.surface = LayeredSurface::new(w, h);
+                self.last_width = w;
+                self.last_height = h;
+                // SAFETY: Resize window to match skin layout dimensions.
+                unsafe {
+                    let _ = SetWindowPos(
+                        self.hwnd,
+                        HWND::default(),
+                        0,
+                        0,
+                        w,
+                        h,
+                        SWP_NOMOVE | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
+                    );
+                }
+            }
+
+            self.ensure_font(cfg, dpi);
+            let Some(surface) = self.surface.as_mut() else {
+                return;
+            };
+
+            surface.clear_transparent(false);
+            if let Some(bg) = skin.active_background(cfg.floating.show_more_info) {
+                surface.draw_image_stretched(bg, 0, 0, w, h, 255);
+            } else {
+                surface.fill_solid(colorref(230, 230, 230), 255);
+            }
+
+            let layout = skin.active_layout(cfg.floating.show_more_info);
+            let text_h = skin.scaled_text_height(dpi);
+            let no_label = skin.layout.no_label;
+
+            // Built-in items from skin layout
+            for (&di, item_lay) in &layout.items {
+                if !item_lay.show {
+                    continue;
+                }
+                let x = scale_dpi(item_lay.x, dpi);
+                let y = scale_dpi(item_lay.y, dpi);
+                let iw = scale_dpi(item_lay.width, dpi);
+                if iw <= 0 {
+                    continue;
+                }
+                let rect = RECT {
+                    left: x,
+                    top: y,
+                    right: x + iw,
+                    bottom: y + text_h,
+                };
+                let label = if no_label {
+                    String::new()
+                } else {
+                    cfg.floating.public.label_for(di, true)
+                };
+                let value = format_item_value_for(di, snap, cfg, true);
+                let color = cfg.floating.text_color_for(di);
+                surface.draw_skin_text(self.font, &label, &value, rect, color, item_lay.align);
+            }
+
+            // Plugin items mapped in skin.xml <plugin_map>
+            let mut plugin_rects = Vec::new();
+            for (plugin_id, item_lay) in &layout.plugin_items {
+                if !item_lay.show {
+                    continue;
+                }
+                let Some(entry) = plugins.find_item_by_id(plugin_id) else {
+                    continue;
+                };
+                let x = scale_dpi(item_lay.x, dpi);
+                let y = scale_dpi(item_lay.y, dpi);
+                let iw = scale_dpi(item_lay.width, dpi);
+                if iw <= 0 {
+                    continue;
+                }
+                let rect = RECT {
+                    left: x,
+                    top: y,
+                    right: x + iw,
+                    bottom: y + text_h,
+                };
+                plugin_rects.push((plugin_id.clone(), rect));
+
+                let color = cfg.floating.primary_text_color();
+                plugins.notify_draw_colors(color, color, false);
+                if entry.is_custom_draw() {
+                    let r = (color & 0xFF) as i32;
+                    let g = ((color >> 8) & 0xFF) as i32;
+                    let b = ((color >> 16) & 0xFF) as i32;
+                    let dark_mode = (r + g + b) / 2 >= 128;
+                    let dc = surface.dc();
+                    // SAFETY: Selecting font and colors before invoking plugin's `DrawItem`.
+                    unsafe {
+                        let old = SelectObject(dc, self.font);
+                        SetBkMode(dc, TRANSPARENT);
+                        SetTextColor(dc, COLORREF(color));
+                        entry.draw_custom(dc.0, x, y, iw, text_h, dark_mode);
+                        SelectObject(dc, old);
+                    }
+                    surface.restore_opaque_alpha_in_rect(x, y, iw, text_h);
+                } else {
+                    let label = if no_label {
+                        String::new()
+                    } else {
+                        cfg.floating
+                            .public
+                            .plugin_label_for(plugin_id, &entry.label_text())
+                    };
+                    let value = entry.value_text();
+                    surface.draw_skin_text(self.font, &label, &value, rect, color, item_lay.align);
+                }
+            }
+
+            let _ = BRIDGE.try_with(|b| {
+                if let Ok(mut g) = b.try_borrow_mut() {
+                    g.plugin_rects = plugin_rects;
+                }
+            });
+
+            let _ = surface.present(self.hwnd, cfg.floating.alpha_byte());
+
+            if cfg.floating.public.show_tool_tip {
+                let tip = build_main_tooltip(cfg, snap, plugins);
+                update_tooltip_text(self.tooltip_hwnd, self.hwnd, &tip);
+            } else {
+                update_tooltip_text(self.tooltip_hwnd, self.hwnd, "");
+            }
+        }
+
+        fn ensure_font(&mut self, cfg: &AppConfig, dpi: i32) {
+            let f = &cfg.floating.public.font;
+            let key = format!(
+                "{}|{}|{}|{}|{}|{}|{}",
+                f.name, f.size, f.bold, f.italic, f.underline, f.strike_out, dpi
+            );
+            if self.cached_font_key != key || self.font.0.is_null() {
+                delete_font(self.font);
+                self.font = create_font_from_info(f, dpi);
+                self.cached_font_key = key;
+            }
+        }
+    }
+
+    impl Drop for FloatingWindow {
+        fn drop(&mut self) {
+            delete_font(self.font);
+            if !self.tooltip_hwnd.0.is_null() {
+                // SAFETY: Destroying tooltip window owned by `FloatingWindow`.
+                let _ = unsafe { DestroyWindow(self.tooltip_hwnd) };
+            }
+            if !self.hwnd.0.is_null() {
+                // SAFETY: Destroying floating window owned by `FloatingWindow`.
+                let _ = unsafe { DestroyWindow(self.hwnd) };
+            }
+        }
+    }
+
+    /// Direct port of `CTrafficMonitorDlg::GetMouseTipsInfo`.
+    fn build_main_tooltip(
+        cfg: &AppConfig,
+        snap: &MonitorSnapshot,
+        plugins: &PluginManager,
+    ) -> String {
+        let mut s = format!(
+            "{}: {}\r\n ({}: {}/{}: {})",
+            load_text("IDS_TRAFFIC_USED_TODAY"),
+            format_bytes(snap.traffic_summary.today.total_bytes()),
+            load_text("IDS_UPLOAD"),
+            format_bytes(snap.traffic_summary.today.upload_bytes),
+            load_text("IDS_DOWNLOAD"),
+            format_bytes(snap.traffic_summary.today.download_bytes),
+        );
+        if !cfg.floating.show_more_info {
+            s.push_str(&format!(
+                "\r\n{}: {:.0} %",
+                load_text("IDS_CPU_USAGE"),
+                snap.system.cpu_percent
+            ));
+            s.push_str(&format!(
+                "\r\n{}: {}/{} ({:.0} %)",
+                load_text("IDS_MEMORY_USAGE"),
+                format_bytes(snap.system.memory_used_bytes),
+                format_bytes(snap.system.memory_total_bytes),
+                snap.system.memory_percent
+            ));
+        } else {
+            s.push_str(&format!(
+                "\r\n{}: {}/{}",
+                load_text("IDS_MEMORY_USAGE"),
+                format_bytes(snap.system.memory_used_bytes),
+                format_bytes(snap.system.memory_total_bytes),
+            ));
+        }
+        if snap.gpu_percent() >= 0.0 {
+            s.push_str(&format!(
+                "\r\n{}: {:.0} %",
+                load_text("IDS_GPU_USAGE"),
+                snap.gpu_percent()
+            ));
+        }
+        if let Some(c) = snap.temperatures.cpu_c {
+            s.push_str(&format!(
+                "\r\n{}: {}",
+                load_text("IDS_CPU_TEMPERATURE"),
+                format_item_value_for(DisplayItem::CpuTemp, snap, cfg, true)
+            ));
+            let _ = c;
+        }
+        if let Some(_g) = snap.temperatures.gpu_c {
+            s.push_str(&format!(
+                "\r\n{}: {}",
+                load_text("IDS_GPU_TEMPERATURE"),
+                format_item_value_for(DisplayItem::GpuTemp, snap, cfg, true)
+            ));
+        }
+        for line in plugins.collect_tooltips() {
+            s.push_str("\r\n");
+            s.push_str(&line);
+        }
+        s
+    }
+
+    fn create_tooltip(owner: HWND) -> HWND {
+        // SAFETY: Standard Win32 tooltip control bound to `owner`.
+        unsafe {
+            let tt = CreateWindowExW(
+                WS_EX_TOPMOST,
+                TOOLTIPS_CLASSW,
+                PCWSTR::null(),
+                WS_POPUP
+                    | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
+                        TTS_ALWAYSTIP | TTS_NOPREFIX,
+                    ),
+                0,
+                0,
+                0,
+                0,
+                owner,
+                None,
+                current_module(),
                 None,
             )
-            .map_err(|e| AppError::Win32(format!("CreateWindowExW(floating): {e}")))?;
-
-            let dpi = get_window_dpi(hwnd);
-            let w = scale_dpi(base_w, dpi);
-            let h = scale_dpi(base_h, dpi);
-            let z = if cfg.floating.always_on_top {
-                HWND_TOPMOST
-            } else {
-                HWND_NOTOPMOST
-            };
-            let _ = SetWindowPos(hwnd, z, 0, 0, w, h, SWP_NOMOVE | SWP_NOACTIVATE);
-            let _ = SetTimer(
-                hwnd,
-                TIMER_REFRESH_ID,
-                cfg.general.refresh_interval_ms,
-                None,
-            );
-
-            if cfg.floating.visible {
-                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            .unwrap_or_default();
+            if !tt.0.is_null() {
+                let _ = SendMessageW(tt, TTM_SETMAXTIPWIDTH, WPARAM(0), LPARAM(600));
+                let mut empty = to_wide("");
+                let ti = TTTOOLINFOW {
+                    cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+                    uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+                    hwnd: owner,
+                    uId: owner.0 as usize,
+                    lpszText: windows::core::PWSTR(empty.as_mut_ptr()),
+                    ..Default::default()
+                };
+                let _ = SendMessageW(
+                    tt,
+                    TTM_ADDTOOLW,
+                    WPARAM(0),
+                    LPARAM((&ti as *const TTTOOLINFOW) as isize),
+                );
             }
-            Ok(hwnd)
+            tt
         }
     }
 
-    pub fn set_visible(hwnd: HWND, visible: bool) {
-        if hwnd.0.is_null() {
+    fn update_tooltip_text(tt: HWND, owner: HWND, text: &str) {
+        if tt.0.is_null() {
             return;
         }
-        // SAFETY: Shows or hides floating window without stealing focus.
+        let mut wide = to_wide(text);
+        let ti = TTTOOLINFOW {
+            cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+            uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+            hwnd: owner,
+            uId: owner.0 as usize,
+            lpszText: windows::core::PWSTR(wide.as_mut_ptr()),
+            ..Default::default()
+        };
+        // SAFETY: Synchronous `TTM_UPDATETIPTEXTW` while `wide` is live on stack.
         unsafe {
-            let _ = ShowWindow(hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+            let _ = SendMessageW(
+                tt,
+                TTM_UPDATETIPTEXTW,
+                WPARAM(0),
+                LPARAM((&ti as *const TTTOOLINFOW) as isize),
+            );
         }
     }
 
-    pub fn apply_config(hwnd: HWND, cfg: &AppConfig, skin: &SkinTheme) {
-        if hwnd.0.is_null() {
-            return;
-        }
-        let dpi = get_window_dpi(hwnd);
-        let (base_w, base_h) = skin.active_dimensions(cfg.floating.show_more_info);
-        let width = scale_dpi(base_w, dpi);
-        let height = scale_dpi(base_h, dpi);
-        // SAFETY: Updates style flags, z-order, size, and refresh interval on valid hwnd.
+    fn clamp_window_to_monitor(hwnd: HWND) {
+        let mut rc = RECT::default();
+        // SAFETY: Querying window and monitor work area rects.
         unsafe {
-            let mut ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-            ex |= WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0;
-            if cfg.floating.mouse_penetrate {
-                ex |= WS_EX_TRANSPARENT.0;
-            } else {
-                ex &= !WS_EX_TRANSPARENT.0;
+            if GetWindowRect(hwnd, &mut rc).is_err() {
+                return;
             }
-            SetWindowLongW(hwnd, GWL_EXSTYLE, ex as i32);
-
-            let z_order = if cfg.floating.always_on_top {
-                HWND_TOPMOST
-            } else {
-                HWND_NOTOPMOST
-            };
-            let _ = SetWindowPos(
-                hwnd,
-                z_order,
-                0,
-                0,
-                width,
-                height,
-                SWP_NOMOVE | SWP_NOACTIVATE,
-            );
-            let _ = SetTimer(
-                hwnd,
-                TIMER_REFRESH_ID,
-                cfg.general.refresh_interval_ms,
-                None,
-            );
-            let _ = ShowWindow(
-                hwnd,
-                if cfg.floating.visible {
-                    SW_SHOWNOACTIVATE
-                } else {
-                    SW_HIDE
-                },
-            );
-        }
-        if cfg.floating.visible {
-            render_floating(hwnd);
-        }
-    }
-
-    pub fn invalidate(hwnd: HWND) {
-        if hwnd.0.is_null() {
-            return;
-        }
-        render_floating(hwnd);
-    }
-
-    fn snap_window_to_edges(hwnd: HWND) -> Option<(i32, i32)> {
-        let mut rect = RECT::default();
-        // SAFETY: Reads current window rect and nearest monitor work area for edge snapping.
-        unsafe {
-            GetWindowRect(hwnd, &mut rect).ok()?;
-            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            let mon = MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST);
             let mut mi = MONITORINFO {
                 cbSize: std::mem::size_of::<MONITORINFO>() as u32,
                 ..Default::default()
             };
-            if !GetMonitorInfoW(monitor, &mut mi).as_bool() {
-                return Some((rect.left, rect.top));
+            if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+                return;
             }
             let work = mi.rcWork;
-            let w = rect.right - rect.left;
-            let h = rect.bottom - rect.top;
-            let mut x = rect.left;
-            let mut y = rect.top;
-
-            if (x - work.left).abs() <= EDGE_SNAP_PX {
+            let w = rc.right - rc.left;
+            let h = rc.bottom - rc.top;
+            let mut x = rc.left;
+            let mut y = rc.top;
+            if x < work.left {
                 x = work.left;
-            } else if (work.right - (x + w)).abs() <= EDGE_SNAP_PX {
-                x = work.right - w;
+            } else if x + w > work.right {
+                x = (work.right - w).max(work.left);
             }
-            if (y - work.top).abs() <= EDGE_SNAP_PX {
+            if y < work.top {
                 y = work.top;
-            } else if (work.bottom - (y + h)).abs() <= EDGE_SNAP_PX {
-                y = work.bottom - h;
+            } else if y + h > work.bottom {
+                y = (work.bottom - h).max(work.top);
             }
-
-            if x != rect.left || y != rect.top {
-                let _ = SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+            if x != rc.left || y != rc.top {
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND::default(),
+                    x,
+                    y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
+                );
             }
-            Some((x, y))
         }
     }
 
-    unsafe extern "system" fn wnd_proc(
+    fn hit_test_plugin(x: i32, y: i32) -> Option<String> {
+        BRIDGE
+            .try_with(|b| {
+                b.try_borrow().ok().and_then(|g| {
+                    g.plugin_rects
+                        .iter()
+                        .find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+                        .map(|(id, _)| id.clone())
+                })
+            })
+            .ok()
+            .flatten()
+    }
+
+    unsafe extern "system" fn floating_wnd_proc(
         hwnd: HWND,
         msg: u32,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
-        let taskbar_created = with_controller(|c| c.taskbar_created_msg).unwrap_or(0);
-        if taskbar_created != 0 && msg == taskbar_created {
-            if let Some(icon) = with_controller(|c| c.app_icon) {
-                tray::add_tray_icon(hwnd, icon);
-            }
-            return LRESULT(0);
-        }
+        let (owner, locked, allow_out) = BRIDGE
+            .try_with(|b| {
+                b.try_borrow()
+                    .map(|g| (g.owner_hwnd, g.lock_position, g.allow_out_of_border))
+                    .unwrap_or((HWND::default(), false, false))
+            })
+            .unwrap_or((HWND::default(), false, false));
 
         match msg {
-            WM_ERASEBKGND => LRESULT(1),
-            WM_TIMER => {
-                if wparam.0 == TIMER_REFRESH_ID {
-                    on_refresh_tick();
-                }
-                LRESULT(0)
-            }
-            WM_PAINT => {
-                let mut ps = PAINTSTRUCT::default();
-                // SAFETY: Validates paint region for layered window.
-                unsafe {
-                    let _ = BeginPaint(hwnd, &mut ps);
-                    let _ = EndPaint(hwnd, &ps);
-                }
-                render_floating(hwnd);
-                LRESULT(0)
-            }
             WM_LBUTTONDOWN => {
-                let locked = with_controller(|c| c.config.floating.lock_position).unwrap_or(false);
-                if !locked {
-                    // SAFETY: Initiates standard Win32 window drag on client area click.
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if hit_test_plugin(x, y).is_none() && !locked {
+                    // SAFETY: Standard borderless drag via HTCAPTION.
                     unsafe {
                         let _ = ReleaseCapture();
-                        let _ = SendMessageW(
-                            hwnd,
-                            WM_SYSCOMMAND,
-                            WPARAM(SC_MOVE as usize + HTCAPTION_DRAG),
-                            LPARAM(0),
-                        );
+                        let _ = SendMessageW(hwnd, WM_NCLBUTTONDOWN, WPARAM(HTCAPTION), LPARAM(0));
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if let Some(pid) = hit_test_plugin(x, y) {
+                    let _ = BRIDGE.try_with(|b| {
+                        if let Ok(mut g) = b.try_borrow_mut() {
+                            g.last_mouse_event = Some((pid, MT_LCLICKED, x, y));
+                        }
+                    });
+                    if !owner.0.is_null() {
+                        // SAFETY: Notifying owner of plugin mouse click.
+                        let _ = unsafe {
+                            SendMessageW(owner, WM_FLOATING_PLUGIN_CLICK, WPARAM(MF_MAIN_WND as usize), LPARAM(hwnd.0 as isize))
+                        };
                     }
                 }
                 LRESULT(0)
             }
             WM_EXITSIZEMOVE => {
-                let snap_enabled =
-                    with_controller(|c| c.config.floating.snap_to_screen_edge).unwrap_or(true);
-                let pos = if snap_enabled {
-                    snap_window_to_edges(hwnd)
-                } else {
-                    let mut rect = RECT::default();
-                    // SAFETY: Reads updated screen coordinates after drag completes.
-                    unsafe { GetWindowRect(hwnd, &mut rect) }
-                        .ok()
-                        .map(|_| (rect.left, rect.top))
-                };
-                if let Some((x, y)) = pos {
-                    with_controller_mut(|ctrl| {
-                        ctrl.config.floating.pos_x = x;
-                        ctrl.config.floating.pos_y = y;
-                        ctrl.save_config();
-                    });
+                if !allow_out {
+                    clamp_window_to_monitor(hwnd);
+                }
+                if !owner.0.is_null() {
+                    // SAFETY: Notifying owner of new window position.
+                    let _ = unsafe { SendMessageW(owner, WM_FLOATING_MOVED, WPARAM(0), LPARAM(0)) };
                 }
                 LRESULT(0)
             }
             WM_LBUTTONDBLCLK => {
-                if let Some(action) = with_controller(|c| c.config.floating.double_click_action) {
-                    execute_double_click_action(action);
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if let Some(pid) = hit_test_plugin(x, y) {
+                    let _ = BRIDGE.try_with(|b| {
+                        if let Ok(mut g) = b.try_borrow_mut() {
+                            g.last_mouse_event = Some((pid, MT_DBCLICKED, x, y));
+                        }
+                    });
+                    if !owner.0.is_null() {
+                        // SAFETY: Plugin double-click check.
+                        let handled = unsafe {
+                            SendMessageW(owner, WM_FLOATING_PLUGIN_CLICK, WPARAM(MF_MAIN_WND as usize), LPARAM(hwnd.0 as isize))
+                        };
+                        if handled.0 != 0 {
+                            return LRESULT(0);
+                        }
+                    }
+                }
+                if !owner.0.is_null() {
+                    // SAFETY: Forwarding double-click to app controller.
+                    let _ = unsafe { SendMessageW(owner, WM_FLOATING_DBLCLK, WPARAM(0), LPARAM(0)) };
                 }
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
-                tray::show_context_menu(hwnd);
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                let hit = hit_test_plugin(x, y);
+                if let Some(ref pid) = hit {
+                    let _ = BRIDGE.try_with(|b| {
+                        if let Ok(mut g) = b.try_borrow_mut() {
+                            g.last_clicked_plugin = Some(pid.clone());
+                            g.last_mouse_event = Some((pid.clone(), MT_RCLICKED, x, y));
+                        }
+                    });
+                    if !owner.0.is_null() {
+                        // SAFETY: Plugin right-click intercept check.
+                        let handled = unsafe {
+                            SendMessageW(owner, WM_FLOATING_PLUGIN_CLICK, WPARAM(MF_MAIN_WND as usize), LPARAM(hwnd.0 as isize))
+                        };
+                        if handled.0 != 0 {
+                            return LRESULT(0);
+                        }
+                    }
+                } else {
+                    let _ = BRIDGE.try_with(|b| {
+                        if let Ok(mut g) = b.try_borrow_mut() {
+                            g.last_clicked_plugin = None;
+                        }
+                    });
+                }
+                if !owner.0.is_null() {
+                    // SAFETY: Forwarding right-click to app controller to show `IDR_MENU1`.
+                    let _ = unsafe { SendMessageW(owner, WM_FLOATING_RCLICK, WPARAM(0), LPARAM(0)) };
+                }
                 LRESULT(0)
             }
-            WM_TRAY_ICON => {
-                let event = (lparam.0 & 0xFFFF) as u32;
-                if event == WM_RBUTTONUP {
-                    tray::show_context_menu(hwnd);
-                } else if event == WM_LBUTTONDBLCLK {
-                    dispatch_command(CMD_TOGGLE_FLOATING);
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
+                if delta >= 120 || delta <= -120 {
+                    let mut pt = POINT {
+                        x: (lparam.0 & 0xFFFF) as i16 as i32,
+                        y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                    };
+                    // SAFETY: Converting screen coords to client coords.
+                    let _ = unsafe { windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt) };
+                    if let Some(pid) = hit_test_plugin(pt.x, pt.y) {
+                        let ev = if delta > 0 { MT_WHEEL_UP } else { MT_WHEEL_DOWN };
+                        let _ = BRIDGE.try_with(|b| {
+                            if let Ok(mut g) = b.try_borrow_mut() {
+                                g.last_mouse_event = Some((pid, ev, pt.x, pt.y));
+                            }
+                        });
+                        if !owner.0.is_null() {
+                            // SAFETY: Forwarding wheel event to plugin.
+                            let _ = unsafe {
+                                SendMessageW(owner, WM_FLOATING_PLUGIN_CLICK, WPARAM(MF_MAIN_WND as usize), LPARAM(hwnd.0 as isize))
+                            };
+                        }
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_COMMAND => {
+                if !owner.0.is_null() {
+                    // SAFETY: Forward menu commands to app controller.
+                    let _ = unsafe { SendMessageW(owner, WM_COMMAND, wparam, lparam) };
                 }
                 LRESULT(0)
             }
             WM_DESTROY => LRESULT(0),
-            _ => {
-                // SAFETY: Default window procedure for unhandled messages.
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-            }
+            // SAFETY: Default window procedure.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
         }
-    }
-
-    fn render_floating(hwnd: HWND) {
-        if hwnd.0.is_null() {
-            return;
-        }
-        let dpi = get_window_dpi(hwnd);
-
-        with_controller(|ctrl| {
-            let cfg = &ctrl.config;
-            let skin = &ctrl.skin;
-            let snap = &ctrl.monitor.latest;
-
-            let (base_w, base_h) = skin.active_dimensions(cfg.floating.show_more_info);
-            let width = scale_dpi(base_w, dpi);
-            let height = scale_dpi(base_h, dpi);
-
-            let Some(mut surface) = LayeredSurface::new(width, height) else {
-                return;
-            };
-            surface.clear_transparent(false);
-
-            let bg_top = parse_hex_colorref(&skin.background_color, 0x00EB_FCF3);
-            let bg_bot = parse_hex_colorref(&skin.background_bottom_color, bg_top);
-            let border = parse_hex_colorref(&skin.border_color, 0x0066_C989);
-            let text_col = parse_hex_colorref(&skin.text_color, 0x0020_5E1B);
-
-            if let Some(bmp) = skin.active_background(cfg.floating.show_more_info) {
-                surface.draw_skin_image(bmp, 255);
-            } else {
-                let rad = scale_dpi(skin.corner_radius, dpi) as f32;
-                surface.fill_rounded_gradient(rad, bg_top, bg_bot, border, 255);
-            }
-
-            ctrl.plugin_manager
-                .notify_draw_colors(text_col, text_col, false);
-
-            let font_px = scale_dpi(skin.font_size, dpi);
-            let small_px = scale_dpi((skin.font_size - 1).max(11), dpi);
-            let font = create_alpha_font(&skin.font_name, font_px, false);
-            let small_font = create_alpha_font(&skin.font_name, small_px, false);
-
-            if let Some(ref xml) = skin.xml_layout {
-                paint_xml_layout(
-                    &mut surface,
-                    font,
-                    xml,
-                    dpi,
-                    cfg,
-                    skin,
-                    snap,
-                    &ctrl.plugin_manager,
-                );
-            } else {
-                paint_classic_layout(
-                    &mut surface,
-                    font,
-                    small_font,
-                    width,
-                    height,
-                    dpi,
-                    cfg,
-                    skin,
-                    snap,
-                    &ctrl.plugin_manager,
-                );
-            }
-
-            surface.commit_to_window(hwnd, cfg.floating.opacity);
-
-            // SAFETY: Destroy GDI fonts created for this frame.
-            unsafe {
-                let _ = DeleteObject(font);
-                let _ = DeleteObject(small_font);
-            }
-        });
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn paint_xml_layout(
-        surface: &mut LayeredSurface,
-        font: HFONT,
-        xml: &XmlSkinLayout,
-        dpi: i32,
-        cfg: &AppConfig,
-        skin: &SkinTheme,
-        snap: &MonitorSnapshot,
-        plugins: &PluginManager,
-    ) {
-        let layout = if cfg.floating.show_more_info && !xml.layout_l.items.is_empty() {
-            &xml.layout_l
-        } else {
-            &xml.layout_s
-        };
-        let default_color = parse_hex_colorref(&skin.text_color, 0x0020_5E1B);
-
-        for (idx, (node_name, item_rect)) in layout.items.iter().enumerate() {
-            if !item_rect.show || item_rect.width <= 0 {
-                continue;
-            }
-            let color = if xml.specify_each_item_color {
-                xml.item_colors.get(idx).copied().unwrap_or(default_color)
-            } else {
-                xml.item_colors.first().copied().unwrap_or(default_color)
-            };
-            let x = scale_dpi(item_rect.x, dpi);
-            let y = scale_dpi(item_rect.y, dpi);
-            let w = scale_dpi(item_rect.width, dpi);
-            let h = scale_dpi(xml.text_height, dpi);
-            let draw_rect = RECT {
-                left: x,
-                top: y,
-                right: x + w,
-                bottom: y + h,
-            };
-
-            if let Some(plugin_id) = xml.plugin_map.get(node_name)
-                && let Some(p_item) = plugins.find_item_by_id(plugin_id)
-            {
-                if p_item.is_custom_draw() {
-                    let dc = surface.dc();
-                    let mut drawer = GdiPluginDrawer::new(dc, font);
-                    p_item.draw_custom(dc.0, Some(drawer.as_raw_ptr()), x, y, w, h, true);
-                    surface.fixup_plugin_region_alpha(draw_rect);
-                } else {
-                    let text = if xml.no_label {
-                        p_item.value_text()
-                    } else {
-                        format!("{}: {}", p_item.label_text(), p_item.value_text())
-                    };
-                    draw_aligned_text(surface, font, &text, draw_rect, color, item_rect.align);
-                }
-                continue;
-            }
-
-            let Some(builtin) = DisplayItem::ALL
-                .iter()
-                .copied()
-                .find(|d| d.xml_node_name() == node_name)
-            else {
-                continue;
-            };
-            let val = format_item_value(builtin, snap, cfg);
-            let text = if xml.no_label {
-                val
-            } else {
-                format!("{}: {val}", cfg.label_for(builtin))
-            };
-            draw_aligned_text(surface, font, &text, draw_rect, color, item_rect.align);
-        }
-    }
-
-    /// Classic TrafficMonitor floating layout matching original `main.png` aesthetics.
-    #[allow(clippy::too_many_arguments)]
-    fn paint_classic_layout(
-        surface: &mut LayeredSurface,
-        font: HFONT,
-        small_font: HFONT,
-        width: i32,
-        height: i32,
-        dpi: i32,
-        cfg: &AppConfig,
-        skin: &SkinTheme,
-        snap: &MonitorSnapshot,
-        plugins: &PluginManager,
-    ) {
-        let up_col = parse_hex_colorref(&skin.up_color, 0x0020_5E1B);
-        let down_col = parse_hex_colorref(&skin.down_color, 0x0020_5E1B);
-        let cpu_col = parse_hex_colorref(&skin.cpu_color, 0x0032_7D2E);
-        let mem_col = parse_hex_colorref(&skin.memory_color, 0x0032_7D2E);
-        let gpu_col = parse_hex_colorref(&skin.gpu_color, 0x001E_6933);
-        let disk_col = parse_hex_colorref(&skin.disk_color, 0x001E_6933);
-        let text_col = parse_hex_colorref(&skin.text_color, 0x0020_5E1B);
-
-        let up_text = format!(
-            "{}: {}",
-            cfg.label_for(DisplayItem::Upload),
-            format_item_value(DisplayItem::Upload, snap, cfg)
-        );
-        let down_text = format!(
-            "{}: {}",
-            cfg.label_for(DisplayItem::Download),
-            format_item_value(DisplayItem::Download, snap, cfg)
-        );
-        let (first_net, first_col, second_net, second_col) = if cfg.general.swap_up_down {
-            (&down_text, down_col, &up_text, up_col)
-        } else {
-            (&up_text, up_col, &down_text, down_col)
-        };
-
-        let pad = scale_dpi(10, dpi);
-        let half_w = width / 2;
-        let row_h = scale_dpi(19, dpi);
-        let left_flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE;
-
-        if cfg.floating.show_more_info && height >= scale_dpi(72, dpi) {
-            let y0 = scale_dpi(5, dpi);
-            let y1 = y0 + row_h;
-            let y2 = y1 + row_h;
-            let y3 = y2 + row_h;
-
-            surface.draw_text_alpha(
-                font,
-                first_net,
-                RECT {
-                    left: pad,
-                    top: y0,
-                    right: half_w - 2,
-                    bottom: y0 + row_h,
-                },
-                first_col,
-                left_flags,
-            );
-            surface.draw_text_alpha(
-                font,
-                second_net,
-                RECT {
-                    left: half_w + 2,
-                    top: y0,
-                    right: width - pad,
-                    bottom: y0 + row_h,
-                },
-                second_col,
-                left_flags,
-            );
-
-            let cpu_text = format!("CPU: {}", format_item_value(DisplayItem::Cpu, snap, cfg));
-            let mem_text = format!(
-                "内存: {}",
-                format_item_value(DisplayItem::Memory, snap, cfg)
-            );
-            surface.draw_text_alpha(
-                font,
-                &cpu_text,
-                RECT {
-                    left: pad,
-                    top: y1,
-                    right: half_w - 2,
-                    bottom: y1 + row_h,
-                },
-                cpu_col,
-                left_flags,
-            );
-            surface.draw_text_alpha(
-                font,
-                &mem_text,
-                RECT {
-                    left: half_w + 2,
-                    top: y1,
-                    right: width - pad,
-                    bottom: y1 + row_h,
-                },
-                mem_col,
-                left_flags,
-            );
-
-            let gpu_text = format!(
-                "GPU: {}  {}",
-                format_item_value(DisplayItem::GpuUsage, snap, cfg),
-                format_temp(snap.temperatures.gpu_c, cfg.general.temperature_unit)
-            );
-            let disk_text = format!(
-                "硬盘: {}  {}",
-                format_item_value(DisplayItem::HddUsage, snap, cfg),
-                format_temp(snap.temperatures.cpu_c, cfg.general.temperature_unit)
-            );
-            surface.draw_text_alpha(
-                small_font,
-                &gpu_text,
-                RECT {
-                    left: pad,
-                    top: y2,
-                    right: half_w + 4,
-                    bottom: y2 + row_h,
-                },
-                gpu_col,
-                left_flags,
-            );
-            surface.draw_text_alpha(
-                small_font,
-                &disk_text,
-                RECT {
-                    left: half_w + 4,
-                    top: y2,
-                    right: width - pad,
-                    bottom: y2 + row_h,
-                },
-                disk_col,
-                left_flags,
-            );
-
-            let footer = if let Some(first_plugin) = plugins.items.first()
-                && !first_plugin.is_custom_draw()
-            {
-                format!(
-                    "{}: {} | 今日: {}",
-                    first_plugin.label_text(),
-                    first_plugin.value_text(),
-                    format_item_value(DisplayItem::TodayTraffic, snap, cfg)
-                )
-            } else {
-                format!(
-                    "主频: {} | 今日: {}",
-                    format_freq_mhz(snap.hardware.cpu_freq_mhz),
-                    format_item_value(DisplayItem::TodayTraffic, snap, cfg)
-                )
-            };
-            surface.draw_text_alpha(
-                small_font,
-                &footer,
-                RECT {
-                    left: pad,
-                    top: y3,
-                    right: width - pad,
-                    bottom: height - scale_dpi(3, dpi),
-                },
-                text_col,
-                left_flags,
-            );
-        } else {
-            // Compact original 1-row or 2-row floating bar (`上传 / 下载` + `CPU / 内存`)
-            let y0 = scale_dpi(3, dpi);
-            let y1 = height / 2;
-            surface.draw_text_alpha(
-                font,
-                first_net,
-                RECT {
-                    left: pad,
-                    top: y0,
-                    right: half_w - 2,
-                    bottom: y1,
-                },
-                first_col,
-                left_flags,
-            );
-            surface.draw_text_alpha(
-                font,
-                second_net,
-                RECT {
-                    left: half_w + 2,
-                    top: y0,
-                    right: width - pad,
-                    bottom: y1,
-                },
-                second_col,
-                left_flags,
-            );
-            let cpu_text = format!("CPU: {}", format_item_value(DisplayItem::Cpu, snap, cfg));
-            let mem_text = format!(
-                "内存: {}",
-                format_item_value(DisplayItem::Memory, snap, cfg)
-            );
-            surface.draw_text_alpha(
-                font,
-                &cpu_text,
-                RECT {
-                    left: pad,
-                    top: y1,
-                    right: half_w - 2,
-                    bottom: height - scale_dpi(3, dpi),
-                },
-                cpu_col,
-                left_flags,
-            );
-            surface.draw_text_alpha(
-                font,
-                &mem_text,
-                RECT {
-                    left: half_w + 2,
-                    top: y1,
-                    right: width - pad,
-                    bottom: height - scale_dpi(3, dpi),
-                },
-                mem_col,
-                left_flags,
-            );
-        }
-    }
-
-    fn draw_aligned_text(
-        surface: &mut LayeredSurface,
-        font: HFONT,
-        text: &str,
-        rect: RECT,
-        color: u32,
-        align: SkinAlignment,
-    ) {
-        let flags = match align {
-            SkinAlignment::Right => DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
-            SkinAlignment::Center => DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            SkinAlignment::Left | SkinAlignment::Side => DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-        };
-        surface.draw_text_alpha(font, text, rect, color, flags);
     }
 }
 
 #[cfg(windows)]
-pub use win_floating::*;
+pub use win::{
+    FloatingWindow, WM_FLOATING_DBLCLK, WM_FLOATING_MOVED, WM_FLOATING_PLUGIN_CLICK,
+    WM_FLOATING_RCLICK, take_last_clicked_plugin, take_last_mouse_event,
+};
