@@ -27,10 +27,10 @@ embed-resource = "3"
 
 [target.'cfg(windows)'.dependencies]
 wmi = "0.14"
+windows-core = "0.58"
 windows = { version = "0.58", features = [
     "implement",
     "Win32_Foundation",
-    "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",

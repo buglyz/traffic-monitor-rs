@@ -11,13 +11,12 @@ mod win {
     use std::ffi::c_void;
 
     use windows::Win32::Foundation::{BOOL, RECT};
-    use windows::Win32::Graphics::Direct2D::Common::DWRITE_MEASURING_MODE;
     use windows::Win32::Graphics::DirectWrite::{
         DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC,
         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_GLYPH_RUN,
-        DWRITE_GLYPH_RUN_DESCRIPTION, DWRITE_MATRIX, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-        DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, DWRITE_STRIKETHROUGH,
-        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+        DWRITE_GLYPH_RUN_DESCRIPTION, DWRITE_MATRIX, DWRITE_MEASURING_MODE,
+        DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+        DWRITE_STRIKETHROUGH, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
         DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
         DWRITE_TEXTURE_ALIASED_1x1, DWRITE_TEXTURE_CLEARTYPE_3x1, DWRITE_UNDERLINE,
         DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteInlineObject,
@@ -94,15 +93,22 @@ mod win {
         fn GetCurrentTransform(
             &self,
             _clientdrawingcontext: *const c_void,
-        ) -> WinResult<DWRITE_MATRIX> {
-            Ok(DWRITE_MATRIX {
-                m11: 1.0,
-                m12: 0.0,
-                m21: 0.0,
-                m22: 1.0,
-                dx: 0.0,
-                dy: 0.0,
-            })
+            transform: *mut DWRITE_MATRIX,
+        ) -> WinResult<()> {
+            if !transform.is_null() {
+                // SAFETY: `transform` is a non-null out pointer provided by DirectWrite.
+                unsafe {
+                    *transform = DWRITE_MATRIX {
+                        m11: 1.0,
+                        m12: 0.0,
+                        m21: 0.0,
+                        m22: 1.0,
+                        dx: 0.0,
+                        dy: 0.0,
+                    };
+                }
+            }
+            Ok(())
         }
 
         fn GetPixelsPerDip(&self, _clientdrawingcontext: *const c_void) -> WinResult<f32> {
